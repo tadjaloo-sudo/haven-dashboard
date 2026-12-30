@@ -17,6 +17,13 @@ export const stateOf = (event, now) => (event.end_ms <= now ? 'past' : event.sta
 
 // The sign at the top: the next thing to do.
 // -> { kind: 'leave' | 'late' | 'start' | 'done' | 'empty', title, big, small, event }
+// When no event is left today, the To do list comes first (D63).
+export const isDayOver = (day, now) => !day.events.some((e) => !e.covered && e.end_ms > now);
+export function todoSign(todos) {
+  const [first] = todos;
+  return { kind: 'todo', title: 'Nothing more on your calendar today', big: `${todos.length} to do`, small: `First: ${first.title}${first.due ?? first.when ? `. ${first.due ?? first.when}` : ''}${first.signature ? '. Someone must sign for it' : ''}`, event: null };
+}
+
 export function nextUp(day, now, view) {
   // What happens at home while the person is away is not their next thing.
   day = { ...day, events: day.events.filter((e) => !e.covered) };
@@ -55,7 +62,7 @@ export function wayOf(event) {
   return { kind, label: `${words}, about ${span(event.leave.minutes)}` };
 }
 
-const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing" };
+const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list' };
 export const problemText = (names) => (names.length ? `${names.map((n) => PARTS[n] ?? n).join(' and ')} could not be read. Try again in a minute.` : null);
 
 // Older than this, the page says so instead of looking current.

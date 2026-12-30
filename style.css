@@ -21,8 +21,9 @@ h3 { font-size: 16px; margin: 16px 0 4px; }
 .badge.step_free { background: #00733c; }
 .badge.stairs { background: #b34700; }
 
-nav { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start; gap: 8px; margin-top: 20px; }
-@media (max-width: 480px) { nav { justify-content: stretch; gap: 6px; } nav button { padding: 8px 4px; font-size: 15px; } }
+nav { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 8px; margin-top: 20px; }
+nav button { padding: 8px 14px; white-space: nowrap; }
+@media (max-width: 480px) { nav { justify-content: stretch; gap: 5px; } nav button { padding: 8px 3px; font-size: 14px; } }
 button { font: inherit; font-weight: 700; min-height: 44px; padding: 8px 18px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 button[aria-pressed="true"], form button:not(.quiet), #refresh { background: var(--ink); color: var(--bg); }
 button.quiet { border-color: transparent; color: var(--soft); font-weight: 400; text-decoration: underline; }
@@ -84,6 +85,33 @@ summary::-webkit-details-marker { display: none; }
 .ahead { padding: 12px 0 8px; border-top: 1px solid var(--rule); }
 .ahead h3 { margin: 0; }
 .ahead ul { margin-top: 8px; }
+
+/* To do */
+#todo-problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
+#todo .title { padding-top: 2px; }
+.overdue { color: var(--stairs); }
+.item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.item .badge { margin: 4px 0; }
+.tick { width: 44px; min-height: 44px; height: 44px; padding: 0; border: 0; display: grid; place-items: center; }
+.tick::before { content: ""; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--ink); display: grid; place-items: center; line-height: 1; }
+.tick[aria-checked="true"]::before { content: "\2713"; background: var(--free); border-color: var(--free); color: var(--bg); font-size: 18px; }
+.due { font-weight: 700; }
+.hint { background: var(--notice); color: #111; border-radius: 4px; padding: 8px 12px; margin-top: 8px; }
+.hint button { display: block; margin-top: 6px; border-color: #111; color: #111; }
+.open-email { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.item.done .title { font-weight: 400; text-decoration: line-through; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; list-style: none; margin-top: 8px; font-size: 14px; }
+.steps li { border-top: 6px solid var(--rule); padding-top: 4px; margin: 0; color: var(--soft); }
+.steps li.reached { border-color: var(--free); color: var(--ink); }
+.steps li.current { font-weight: 700; }
+.soon-row { padding: 5px 0; }
+#all-todos { margin-top: 10px; }
+#undo { position: sticky; bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--ink); color: var(--bg); border-radius: 6px; padding: 6px 8px 6px 16px; margin-top: 20px; }
+#undo button { border-color: transparent; color: inherit; text-decoration: underline; }
+#done-list summary { font-weight: 700; margin-top: 20px; }
+#done-list summary::after, #done-list[open] summary::after { content: ""; }
+#done-list summary::before { content: "+"; width: 14px; }
+#done-list[open] summary::before { content: "\2212"; }
 
 section ul { padding-left: 20px; }
 #overview { margin-bottom: 10px; }

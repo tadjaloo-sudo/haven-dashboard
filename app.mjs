@@ -2,20 +2,22 @@
 // event titles and emails are written by other people.
 
 import { CONFIG } from './config.mjs';
-import { clock, isOld, monthTitle, nextUp, problemText, stateOf, wayOf } from './logic.mjs';
+import { clock, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { SignInError, createSession } from './session.mjs';
+import { createTodo, nextTodos } from './todo.mjs';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, ...children) => {
   const e = document.createElement(tag);
   if (className) e.className = className;
-  e.append(...children.filter((c) => c !== null && c !== undefined && c !== ''));
+  e.append(...children.filter((c) => c !== null && c !== undefined && c !== '' && c !== false));
   return e;
 };
 const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
-let view = null, range = null, rangeProblem = false, shown = 0, picked = null, demoStart = null;
+const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) => { if (CONFIG && !(await ask('', { id, done }))) throw new Error('not signed in'); } });
+let view = null, range = null, rangeProblem = false, shown = 0, picked = null, demoStart = null, opened = false;
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -99,11 +101,13 @@ async function loadRange() {
   if (view && !$('today').hidden) draw();
 }
 
+const todosFirst = () => Boolean(view.days[0] && view.todo && isDayOver(view.days[0], now()) && nextTodos(view.todo).length);
+
 function draw() {
-  const wide = typeof shown === 'string';
-  const day = wide ? null : view.days[shown];
+  const wide = shown === 'week' || shown === 'month';
+  const day = typeof shown === 'string' ? null : view.days[shown];
   const today = view.days[0];
-  const sign = today ? nextUp(today, now(), view) : { title: 'Today', big: 'Not available', small: '', event: null };
+  const sign = today && todosFirst() ? todoSign(nextTodos(view.todo)) : today ? nextUp(today, now(), view) : { title: 'Today', big: 'Not available', small: '', event: null };
   $('where').textContent = sign.title;
   $('big').textContent = sign.big;
   $('small').textContent = sign.small;
@@ -115,8 +119,12 @@ function draw() {
   $('problem').textContent = problem ?? '';
   tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === String(shown))));
   $('range').hidden = !wide;
-  ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = wide; });
+  ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = !day; });
   if (wide) drawRange();
+  $('todo').hidden = shown !== 'todo';
+  todo.draw(view.todo);
+  $('soon').hidden = shown !== 0 || !view.todo;
+  if (view.todo) todo.drawSoon(view.todo);
 
   const open = new Set([...document.querySelectorAll('#line details[open]')].map((d) => d.dataset.id));
   const focused = document.activeElement?.closest?.('details')?.dataset.id;
@@ -131,7 +139,7 @@ function draw() {
   $('email-lines').replaceChildren(...view.email.lines.map((l) => el('li', '', l)));
   $('email-note').textContent = view.email.note ?? '';
   const coming = view.briefing?.coming_up ?? [];
-  $('coming').hidden = coming.length === 0;
+  $('coming').hidden = coming.length === 0 || shown === 'todo';
   $('coming-list').replaceChildren(...coming.map((c) => el('div', 'ahead',
     el('h3', '', `${c.in_days}: ${c.title}`),
     el('p', 'place', c.place ? `${c.when}, ${c.place}` : c.when),
@@ -152,9 +160,12 @@ function show(which) {
 }
 
 // -> the answer, or null if the person has to sign in
-async function ask(query = '') {
+async function ask(query = '', change = null) {
   const token = await session.token();
-  const r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, { headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key }, cache: 'no-store' });
+  const r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
+    headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
+    ...(change && { method: 'POST', body: JSON.stringify(change) }),
+  });
   if (!token || r.status === 401) { show('signin'); return null; }
   if (!r.ok) throw new Error('not read');
   return r.json();
@@ -173,7 +184,10 @@ async function load() {
     }
     // Read again when the week or month is opened, or now if it is open.
     range = null;
-    if (typeof shown === 'string') loadRange();
+    if (shown === 'week' || shown === 'month') loadRange();
+    // Once per opening, so that it never takes the person away from another tab.
+    if (!opened && todosFirst()) shown = 'todo';
+    opened = true;
     show('today');
     draw();
   } catch {
@@ -193,11 +207,13 @@ tabs.forEach((b) => b.addEventListener('click', () => {
   picked = null;
   if (!view) return;
   draw();
-  if (typeof shown === 'string' && !range) loadRange();
+  if ((shown === 'week' || shown === 'month') && !range) loadRange();
 }));
 $('refresh').addEventListener('click', load);
+$('undo-button').addEventListener('click', todo.undo);
+$('all-todos').addEventListener('click', () => { shown = 'todo'; draw(); tabs.at(-1).focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { view = null; range = null; ['line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); ['todo-list', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
@@ -231,7 +247,7 @@ $('code-form').addEventListener('submit', (e) => {
 });
 $('other-email').addEventListener('click', () => step(false));
 
-// Once a minute the countdown moves on; coming back to the page reads it fresh.
+// The countdown moves on by itself; coming back after a while is like opening the page again.
 setInterval(() => { if (view && !$('today').hidden) draw(); }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; opened = false; load(); } });
 if (CONFIG && !session.signedIn()) show('signin'); else load();
