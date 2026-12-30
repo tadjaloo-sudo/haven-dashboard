@@ -1,0 +1,118 @@
+// Haven's questions (D66): the person picks answers, changes them as they like,
+// and saves them together. Nothing happens before Save, and Undo follows.
+
+import { emailLink } from './todo.mjs';
+
+export const waitingAsks = (asks) => (asks ?? []).filter((a) => a.state === 'waiting');
+// Answers to pick from. After an undo a question is 'waiting' again.
+export const choices = (state) => ({
+  waiting: [['Yes', 'yes'], ['No', 'no'], ['Later', 'later']],
+  later: [['Yes', 'yes'], ['No', 'no']],
+})[state] ?? [];
+// What happens at once, because there is just one thing to do.
+export const directly = (state) => ({
+  failed: [['Try again', 'yes'], ['Leave it', 'no']],
+  done: [['Undo', 'undo']],
+  declined: [['Undo', 'undo']],
+})[state] ?? [];
+// What an answer leads to, for the made-up day.
+export const nextState = (decision) => ({ yes: 'done', no: 'declined', later: 'later', undo: 'waiting' })[decision];
+// picked: Map of question id -> answer. -> what Save will do, in words
+export function summary(picked) {
+  const count = (d) => [...picked.values()].filter((x) => x === d).length;
+  const yes = count('yes'), no = count('no'), later = count('later');
+  const text = [yes && `add ${yes} to your Haven calendar`, no && `say no to ${no}`, later && `keep ${later} for later`].filter(Boolean).join(', ');
+  return text && `${text[0].toUpperCase()}${text.slice(1)}. Not saved yet.`;
+}
+
+// el, $: from app.mjs. save(ask, decision): gives one answer, or throws. reload(): reads the page again.
+export function createAsks({ $, el, save, reload }) {
+  let list = [], visible = false, busy = false, problem = null;
+  const picked = new Map();
+
+  function button(text, key, ask, onClick, pressed = null) {
+    const b = el('button', '', text);
+    b.type = 'button';
+    b.disabled = busy;
+    b.dataset.answer = `${ask.id} ${key}`;
+    b.setAttribute('aria-label', `${text}: ${ask.title}`);
+    if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  // answers: [[ask, decision]], one after the other
+  async function send(answers) {
+    if (busy || answers.length === 0) return;
+    busy = true;
+    problem = null;
+    redraw();
+    let failed = 0;
+    for (const [ask, decision] of answers) {
+      try {
+        await save(ask, decision);
+        picked.delete(ask.id);
+      } catch {
+        failed += 1;
+      }
+    }
+    if (failed) problem = `Haven could not tell whether ${failed === 1 ? 'one answer' : `${failed} answers`} worked. This is how it stands now.`;
+    await reload();
+    busy = false;
+    redraw();
+    // Right there, for a No by mistake.
+    if (answers.some(([, decision]) => decision === 'no')) $('asks-no').open = true;
+    $('asks-title').focus();
+  }
+  const saveAll = () => send(list.filter((a) => picked.has(a.id)).map((a) => [a, picked.get(a.id)]));
+
+  function pick(ask, decision) {
+    if (picked.get(ask.id) === decision) picked.delete(ask.id); else picked.set(ask.id, decision);
+    redraw();
+  }
+
+  function card(ask) {
+    const href = emailLink(ask.email);
+    const link = href && Object.assign(el('a', 'open-email', 'Open email'), { href, target: '_blank', rel: 'noopener noreferrer' });
+    const question = { done: 'Added to your Haven calendar', declined: 'You said no, so nothing was added', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Add this to your Haven calendar?';
+    return el('div', 'package',
+      el('p', 'place', question), el('p', 'title', ask.title), el('p', 'due', ask.when), ask.place && el('p', 'place', ask.place),
+      ['waiting', 'later'].includes(ask.state) && el('p', 'note', `Found in an email. ${ask.note}`),
+      ask.state === 'later' && el('p', 'note', `You chose Later. It waits here until ${ask.until}.`),
+      ask.state === 'declined' && el('p', 'note', `You can change your mind until ${ask.until}.`),
+      ask.problem && el('p', 'hint', ask.problem),
+      ask.state !== 'doing' && el('div', 'actions',
+        ...choices(ask.state).map(([text, d]) => button(text, d, ask, () => pick(ask, d), picked.get(ask.id) === d)),
+        ...directly(ask.state).map(([text, d]) => button(text, d, ask, () => send([[ask, d]])))),
+      link);
+  }
+
+  function redraw() {
+    const focused = document.activeElement?.dataset?.answer;
+    // An answer to a question that isn't open any more can't be saved.
+    for (const id of [...picked.keys()]) if (!list.some((a) => a.id === id && choices(a.state).length)) picked.delete(id);
+    const of = (...states) => list.filter((a) => states.includes(a.state));
+    const group = (name, title, asks) => {
+      $(name).hidden = asks.length === 0;
+      $(`${name}-count`).textContent = `${title} (${asks.length})`;
+      $(`${name}-list`).replaceChildren(...asks.map(card));
+    };
+    $('asks').hidden = !visible || (list.length === 0 && !problem);
+    $('asks-problem').hidden = !problem;
+    $('asks-problem').textContent = problem ?? '';
+    $('asks-list').replaceChildren(...[...of('waiting', 'failed', 'doing'), ...of('done')].map(card));
+    group('asks-later', 'Later', of('later'));
+    group('asks-no', 'You said no', of('declined'));
+    $('asks-save').hidden = picked.size === 0;
+    $('asks-summary').textContent = busy ? 'One moment…' : summary(picked);
+    $('asks-save-button').textContent = `Save ${picked.size === 1 ? '1 answer' : `${picked.size} answers`}`;
+    $('asks-save-button').disabled = busy;
+    if (focused) document.querySelector(`[data-answer="${CSS.escape(focused)}"]`)?.focus();
+  }
+
+  return {
+    draw(asks, show) { list = asks ?? []; visible = show; redraw(); },
+    saveAll,
+    forget() { problem = null; busy = false; picked.clear(); list = []; redraw(); },
+  };
+}

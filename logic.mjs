@@ -76,7 +76,7 @@ export function wayOf(event) {
   return { kind, label: `${words}, about ${span(event.leave.minutes)}` };
 }
 
-const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list' };
+const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list', asks: "Haven's questions" };
 export const problemText = (names) => (names.length ? `${names.map((n) => PARTS[n] ?? n).join(' and ')} could not be read. Try again in a minute.` : null);
 
 // Older than this, the page says so instead of looking current.

@@ -1,6 +1,7 @@
 // Puts the day on the page. Text is always set as text, never as HTML, because
 // event titles and emails are written by other people.
 
+import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
 import { clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { SignInError, createSession } from './session.mjs';
@@ -16,7 +17,10 @@ const el = (tag, className, ...children) => {
 const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
-const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) => { if (CONFIG && !(await ask('', { id, done }))) throw new Error('not signed in'); } });
+const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) => { if (CONFIG && !(await askHaven('', { id, done }))) throw new Error('not signed in'); } });
+// In the made-up day, nothing is asked of anyone: the page only shows what would happen.
+const pretend = (ask, decision) => { ask.state = nextState(decision); };
+const asks = createAsks({ $, el, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
 let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false;
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
@@ -93,7 +97,7 @@ function drawRange() {
 async function loadRange() {
   rangeProblem = false;
   try {
-    range = CONFIG ? await ask('?view=range') : view.range;
+    range = CONFIG ? await askHaven('?view=range') : view.range;
   } catch {
     range = null;
     rangeProblem = true;
@@ -138,6 +142,10 @@ function draw() {
   $('info').hidden = shown !== 'info';
   todo.drawInfo(view.todo, view.email.lines.length);
   todo.draw(view.todo, shown === 'todo' || shown === 'info');
+  asks.draw(view.asks, shown === 'todo');
+  const waiting = waitingAsks(view.asks);
+  $('ask-hint').hidden = shown !== 0 || waiting.length === 0;
+  $('ask-hint-text').textContent = waiting.length === 1 ? `Haven asks: add ${waiting[0].title} to your calendar?` : `Haven has ${waiting.length} questions about your calendar.`;
   $('soon').hidden = shown !== 0 || !view.todo;
   if (view.todo) todo.drawSoon(view.todo);
 
@@ -175,7 +183,7 @@ function show(which) {
 }
 
 // -> the answer, or null if the person has to sign in
-async function ask(query = '', change = null) {
+async function askHaven(query = '', change = null) {
   const token = await session.token();
   const r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
     headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
@@ -193,7 +201,7 @@ async function load() {
       view = await (await fetch('demo.json')).json();
       demoStart = Date.now();
     } else {
-      const answer = await ask();
+      const answer = await askHaven();
       if (!answer) return;
       view = answer;
     }
@@ -231,9 +239,11 @@ $('when').addEventListener('change', () => pick(/^\d$/.test($('when').value) ? N
 $('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); });
 $('refresh').addEventListener('click', load);
 $('undo-button').addEventListener('click', todo.undo);
+$('asks-save-button').addEventListener('click', asks.saveAll);
+$('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); ['todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');

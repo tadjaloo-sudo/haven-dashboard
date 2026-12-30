@@ -53,6 +53,7 @@
       </nav>
       <p id="when-row"><label for="when">Show</label>
         <select id="when"><option value="0">Today</option><option value="1">Tomorrow</option><option value="week">Next 7 days</option><option value="month">Month</option></select></p>
+      <p id="ask-hint" class="hint" hidden><span id="ask-hint-text"></span><button id="ask-hint-button" type="button">Answer</button></p>
       <h2 id="date"></h2>
       <p id="all-day"></p>
       <section id="conflicts" aria-label="Conflicts"></section>
@@ -60,10 +61,18 @@
       <div id="range" hidden></div>
       <section id="tomorrow" hidden><h2>Tomorrow</h2><p id="tomorrow-first"></p><p id="tomorrow-more" class="place"></p><div id="tomorrow-notes"></div><button id="see-tomorrow" type="button">See tomorrow</button></section>
       <p id="email-problem" role="alert" hidden></p>
+      <section id="asks" aria-labelledby="asks-title" hidden>
+        <h2 id="asks-title" tabindex="-1">Haven asks</h2>
+        <p id="asks-problem" role="alert" hidden></p>
+        <div id="asks-list"></div>
+        <details id="asks-later" class="more" hidden><summary id="asks-later-count"></summary><div id="asks-later-list"></div></details>
+        <details id="asks-no" class="more" hidden><summary id="asks-no-count"></summary><div id="asks-no-list"></div></details>
+        <div id="asks-save" hidden><p id="asks-summary" role="status"></p><button id="asks-save-button" type="button">Save</button></div>
+      </section>
       <section id="todo" aria-label="To do" hidden>
         <p id="todo-problem" role="alert" hidden></p>
         <div id="todo-list"></div>
-        <details id="done-list" hidden><summary id="done-count"></summary><div id="done-items"></div></details>
+        <details id="done-list" class="more" hidden><summary id="done-count"></summary><div id="done-items"></div></details>
         <p id="todo-note" class="note"></p>
       </section>
       <section id="soon" hidden><h2>To do in the next 7 days</h2><div id="soon-list"></div><button id="all-todos" type="button">See everything to do</button></section>

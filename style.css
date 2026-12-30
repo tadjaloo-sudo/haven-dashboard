@@ -94,7 +94,7 @@ summary::-webkit-details-marker { display: none; }
 /* To do */
 .package { padding: 14px 0; border-top: 1px solid var(--rule); margin-top: 10px; }
 .actions { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
-#todo-problem, #email-problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
+#todo-problem, #email-problem, #asks-problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
 #todo .title { padding-top: 2px; }
 .overdue { color: var(--stairs); }
 .item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 14px 0; border-top: 1px solid var(--rule); }
@@ -115,10 +115,19 @@ summary::-webkit-details-marker { display: none; }
 #all-todos { margin-top: 10px; }
 #undo { position: sticky; bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--ink); color: var(--bg); border-radius: 6px; padding: 6px 8px 6px 16px; margin-top: 20px; }
 #undo button { border-color: transparent; color: inherit; text-decoration: underline; }
-#done-list summary { font-weight: 700; margin-top: 20px; }
-#done-list summary::after, #done-list[open] summary::after { content: ""; }
-#done-list summary::before { content: "+"; width: 14px; }
-#done-list[open] summary::before { content: "\2212"; }
+.more summary { font-weight: 700; margin-top: 20px; }
+.more summary::after, .more[open] summary::after { content: ""; }
+.more summary::before { content: "+"; width: 14px; }
+.more[open] summary::before { content: "\2212"; }
+
+/* Haven asks */
+.actions { flex-wrap: wrap; }
+#asks .actions { gap: 10px; }
+#asks .actions button[aria-pressed="true"]::before { content: "\2713\00a0"; }
+#asks-save { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: var(--bg); border: 3px solid var(--ink); border-radius: 6px; padding: 12px 14px; margin-top: 16px; }
+#asks-summary { flex: 1 1 12em; }
+#asks-save-button { background: var(--ink); color: var(--bg); }
+#asks-title:focus { outline: none; }
 
 section ul { padding-left: 20px; }
 #overview { margin-bottom: 10px; }
