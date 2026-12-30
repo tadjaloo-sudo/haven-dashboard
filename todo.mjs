@@ -27,7 +27,7 @@ export function createTodo({ $, el, save, changed }) {
     last = done ? thing : null;
     problem = null;
     changed();
-    if (done) $('undo-button').focus(); else document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus();
+    if (done && $('undo-button').offsetParent) $('undo-button').focus(); else document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus();
     try {
       await save(thing.id, done);
     } catch {
@@ -55,6 +55,12 @@ export function createTodo({ $, el, save, changed }) {
     b.setAttribute('aria-label', thing.title);
     return b;
   }
+  // Nothing to check off, only to put away.
+  function gotIt(thing) {
+    const b = button('', 'Got it', () => set(thing, true));
+    b.setAttribute('aria-label', `Got it: ${thing.title}`);
+    return b;
+  }
   const row = (thing, ...inside) => el('div', `item${thing.done ? ' done' : ''}`, tick(thing), el('div', '', el('p', 'title', thing.title), ...inside, openEmail(thing)));
   const from = (thing) => thing.from && el('p', 'place', `From ${thing.from}`);
 
@@ -65,12 +71,13 @@ export function createTodo({ $, el, save, changed }) {
       thing.looks_paid && el('div', 'hint', thing.looks_paid, button('', 'Yes, check it off', () => set(thing, true))));
   }
   function order(thing) {
-    if (thing.done) return row(thing, from(thing));
+    if (thing.done && thing.signature) return row(thing, from(thing));
     const steps = el('ol', 'steps', ...STEPS.map((name, i) => {
       const li = el('li', `${i <= thing.step ? 'reached' : ''}${i === thing.step ? ' current' : ''}`, name);
       if (i === thing.step) li.setAttribute('aria-current', 'step');
       return li;
     }));
+    if (!thing.signature) return el('div', 'package', el('p', 'title', thing.title), el('p', 'due', thing.when), from(thing), steps, el('div', 'actions', gotIt(thing), openEmail(thing)));
     return row(thing, el('p', 'due', thing.when), thing.signature && el('p', '', el('span', 'badge warn', 'Someone must sign for it')), from(thing), thing.hint && el('p', 'hint', thing.hint), steps);
   }
 
@@ -81,18 +88,22 @@ export function createTodo({ $, el, save, changed }) {
       $('todo-problem').textContent = problem ?? (todo ? '' : 'The To do list could not be read. Try again in a minute.');
       $('undo').hidden = !last || !todo;
       const focused = document.activeElement?.dataset?.tick;
-      const things = todo ? [...todo.items, ...todo.orders] : [];
-      const open = todo?.items.filter((i) => !i.done) ?? [], orders = todo?.orders.filter((o) => !o.done && !o.signature) ?? [], toSign = todo?.orders.filter((o) => !o.done && o.signature) ?? [], done = things.filter((x) => x.done);
+      const things = todo ? [...todo.items, ...todo.orders.filter((o) => o.signature)] : [];
+      const open = todo?.items.filter((i) => !i.done) ?? [], toSign = todo?.orders.filter((o) => !o.done && o.signature) ?? [], done = things.filter((x) => x.done);
       $('todo-list').replaceChildren(
         ...(toSign.length ? [el('h2', '', 'Packages to sign for'), ...toSign.map(order)] : []),
         ...(todo && open.length === 0 ? [el('p', 'title', 'Nothing to do from your email')] : []),
-        ...GROUPS.flatMap((g) => { const of = open.filter((i) => i.group === g); return of.length ? [el('h2', g === 'Overdue' ? 'overdue' : '', g), ...of.map(item)] : []; }),
-        ...(orders.length ? [el('h2', '', 'On its way'), ...orders.map(order)] : []));
+        ...GROUPS.flatMap((g) => { const of = open.filter((i) => i.group === g); return of.length ? [el('h2', g === 'Overdue' ? 'overdue' : '', g), ...of.map(item)] : []; }));
       $('done-list').hidden = done.length === 0;
       $('done-count').textContent = `Done (${done.length})`;
       $('done-items').replaceChildren(...done.map((x) => (x.due === undefined ? order(x) : item(x))));
       if (focused) document.querySelector(`[data-tick="${CSS.escape(focused)}"]`)?.focus();
       $('todo-note').textContent = todo ? `${todo.note} Things stay here until you check them off, for 90 days at most.` : '';
+    },
+    // Nothing to do here (D64): packages that just arrive
+    drawInfo(todo, appointments) {
+      const orders = todo?.orders.filter((o) => !o.signature && !o.done) ?? [];
+      $('info-list').replaceChildren(...(orders.length ? [el('h2', '', 'Packages'), el('p', 'place', 'Nothing to do. They go away by themselves once they arrive.'), ...orders.map(order)] : appointments ? [] : [el('p', 'title', 'Nothing new')]));
     },
     // The short list under today's schedule
     drawSoon(todo) {

@@ -46,18 +46,20 @@
     </header>
     <main class="wrap">
       <p id="problem" role="alert" hidden></p>
-      <nav aria-label="Day">
-        <button data-show="0" aria-pressed="true">Today</button>
-        <button data-show="1" aria-pressed="false">Tomorrow</button>
-        <button data-show="week" aria-pressed="false">Week</button>
-        <button data-show="month" aria-pressed="false">Month</button>
+      <nav aria-label="What to look at">
+        <button data-show="calendar" aria-pressed="true">Calendar</button>
         <button data-show="todo" aria-pressed="false">To do</button>
+        <button data-show="info" aria-pressed="false">For your attention</button>
       </nav>
+      <p id="when-row"><label for="when">Show</label>
+        <select id="when"><option value="0">Today</option><option value="1">Tomorrow</option><option value="week">Next 7 days</option><option value="month">Month</option></select></p>
       <h2 id="date"></h2>
       <p id="all-day"></p>
       <section id="conflicts" aria-label="Conflicts"></section>
       <ol id="line"></ol>
       <div id="range" hidden></div>
+      <section id="tomorrow" hidden><h2>Tomorrow</h2><p id="tomorrow-first"></p><p id="tomorrow-more" class="place"></p><div id="tomorrow-notes"></div><button id="see-tomorrow" type="button">See tomorrow</button></section>
+      <p id="email-problem" role="alert" hidden></p>
       <section id="todo" aria-label="To do" hidden>
         <p id="todo-problem" role="alert" hidden></p>
         <div id="todo-list"></div>
@@ -66,7 +68,8 @@
         <div id="undo" role="status" hidden><span>Checked off</span><button id="undo-button" type="button">Undo</button></div>
       </section>
       <section id="soon" hidden><h2>To do in the next 7 days</h2><div id="soon-list"></div><button id="all-todos" type="button">See everything to do</button></section>
-      <section id="email-section" hidden><h2>From your email</h2><ul id="email-lines"></ul><p id="email-note" class="note"></p></section>
+      <section id="info" aria-label="For your attention" hidden><div id="info-list"></div></section>
+      <section id="email-section" hidden><h2>Appointments from your email</h2><ul id="email-lines"></ul><p id="email-note" class="note"></p></section>
       <section id="coming" hidden><h2>Coming up</h2><div id="coming-list"></div></section>
       <section id="briefing" hidden><h2>This morning's briefing</h2><p id="overview"></p><ul id="priorities"></ul><div id="prepare"><h3>To prepare</h3><ul id="preparation"></ul></div></section>
       <footer>

@@ -2,7 +2,7 @@
 // event titles and emails are written by other people.
 
 import { CONFIG } from './config.mjs';
-import { clock, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
+import { clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { SignInError, createSession } from './session.mjs';
 import { createTodo, nextTodos } from './todo.mjs';
 
@@ -17,7 +17,7 @@ const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
 const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) => { if (CONFIG && !(await ask('', { id, done }))) throw new Error('not signed in'); } });
-let view = null, range = null, rangeProblem = false, shown = 0, picked = null, demoStart = null, opened = false;
+let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false;
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -117,11 +117,26 @@ function draw() {
   const problem = problemText(view.problems);
   $('problem').hidden = !problem;
   $('problem').textContent = problem ?? '';
-  tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === String(shown))));
+  const calendar = shown !== 'todo' && shown !== 'info';
+  if (calendar) when = shown;
+  tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === (calendar ? 'calendar' : shown))));
+  $('when-row').hidden = !calendar;
+  $('when').value = String(when);
   $('range').hidden = !wide;
   ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = !day; });
   if (wide) drawRange();
+  const ahead = view.days[1] && (shown === 0 || (shown === 'todo' && today && isDayOver(today, now()))) ? headsUp({ ...view.days[1], events: view.days[1].events.map((e) => (e.leave ? { ...e, leave_text: clock(e.leave.at_ms, view) } : e)) }, view.todo) : null;
+  $('tomorrow').hidden = !ahead;
+  if (ahead) {
+    $('tomorrow-first').textContent = ahead.first;
+    $('tomorrow-more').textContent = ahead.more;
+    $('tomorrow-notes').replaceChildren(...ahead.notes.map((n) => el('p', 'hint', n)));
+  }
+  $('email-problem').hidden = calendar || !view.email.problem;
+  $('email-problem').textContent = view.email.problem ?? '';
   $('todo').hidden = shown !== 'todo';
+  $('info').hidden = shown !== 'info';
+  todo.drawInfo(view.todo, view.email.lines.length);
   todo.draw(view.todo);
   $('soon').hidden = shown !== 0 || !view.todo;
   if (view.todo) todo.drawSoon(view.todo);
@@ -135,11 +150,11 @@ function draw() {
   if (day && day.events.length === 0) $('line').append(el('li', 'stop', el('p', 'title', 'Nothing scheduled')));
   if (focused) document.querySelector(`details[data-id="${CSS.escape(focused)}"] summary`)?.focus();
 
-  $('email-section').hidden = shown !== 0 || view.email.lines.length === 0;
+  $('email-section').hidden = shown !== 'info' || view.email.lines.length === 0;
   $('email-lines').replaceChildren(...view.email.lines.map((l) => el('li', '', l)));
   $('email-note').textContent = view.email.note ?? '';
   const coming = view.briefing?.coming_up ?? [];
-  $('coming').hidden = coming.length === 0 || shown === 'todo';
+  $('coming').hidden = coming.length === 0 || !calendar;
   $('coming-list').replaceChildren(...coming.map((c) => el('div', 'ahead',
     el('h3', '', `${c.in_days}: ${c.title}`),
     el('p', 'place', c.place ? `${c.when}, ${c.place}` : c.when),
@@ -202,18 +217,23 @@ async function load() {
   }
 }
 
-tabs.forEach((b) => b.addEventListener('click', () => {
-  shown = /^\d$/.test(b.dataset.show) ? Number(b.dataset.show) : b.dataset.show;
+function pick(what) {
+  shown = what;
   picked = null;
   if (!view) return;
   draw();
   if ((shown === 'week' || shown === 'month') && !range) loadRange();
+}
+tabs.forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.show === 'calendar') pick(when); else pick(b.dataset.show);
 }));
+$('when').addEventListener('change', () => pick(/^\d$/.test($('when').value) ? Number($('when').value) : $('when').value));
+$('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); });
 $('refresh').addEventListener('click', load);
 $('undo-button').addEventListener('click', todo.undo);
-$('all-todos').addEventListener('click', () => { shown = 'todo'; draw(); tabs.at(-1).focus(); });
+$('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); ['todo-list', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); ['todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
@@ -249,5 +269,5 @@ $('other-email').addEventListener('click', () => step(false));
 
 // The countdown moves on by itself; coming back after a while is like opening the page again.
 setInterval(() => { if (view && !$('today').hidden) draw(); }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; opened = false; load(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; opened = false; load(); } });
 if (CONFIG && !session.signedIn()) show('signin'); else load();

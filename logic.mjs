@@ -24,6 +24,19 @@ export function todoSign(todos) {
   return { kind: 'todo', title: 'Nothing more on your calendar today', big: `${todos.length} to do`, small: `First: ${first.title}${first.due ?? first.when ? `. ${first.due ?? first.when}` : ''}${first.signature ? '. Someone must sign for it' : ''}`, event: null };
 }
 
+// Tomorrow in a few words, under today (D64). tomorrow: a day of the view; todo: or null
+export function headsUp(tomorrow, todo) {
+  const events = tomorrow.events.filter((e) => !e.covered);
+  const [first, ...rest] = events;
+  const leave = first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. Leave by ${first.leave_text}` : '';
+  const due = [...(todo?.orders ?? []), ...(todo?.items ?? [])].filter((x) => !x.done && / tomorrow$/.test(x.due ?? x.when ?? '')).map((x) => (x.when ? `${x.title}: arrives tomorrow${x.signature ? ', someone must sign for it' : ''}` : `${x.title}: due tomorrow`));
+  return {
+    first: first ? `${first.start}: ${first.title}${leave}` : 'Nothing scheduled',
+    more: [tomorrow.all_day.length ? `All day: ${tomorrow.all_day.join(', ')}` : '', rest.length ? `Then ${rest.map((e) => `${e.title} (${e.start})`).join(', ')}` : ''].filter(Boolean).join('. '),
+    notes: [...tomorrow.conflicts, ...(tomorrow.notes ?? []).filter((n) => /airport/.test(n)), ...due],
+  };
+}
+
 export function nextUp(day, now, view) {
   // What happens at home while the person is away is not their next thing.
   day = { ...day, events: day.events.filter((e) => !e.covered) };

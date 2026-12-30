@@ -21,15 +21,20 @@ h3 { font-size: 16px; margin: 16px 0 4px; }
 .badge.step_free { background: #00733c; }
 .badge.stairs { background: #b34700; }
 
-nav { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 8px; margin-top: 20px; }
+nav { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 8px; margin-top: 20px; }
 nav button { padding: 8px 14px; white-space: nowrap; }
-@media (max-width: 480px) { nav { justify-content: stretch; gap: 5px; } nav button { padding: 8px 3px; font-size: 14px; } }
+@media (max-width: 480px) { nav { justify-content: stretch; gap: 6px; } nav button { padding: 8px 6px; font-size: 15px; } }
+@media (max-width: 350px) { nav button { font-size: 13px; } }
+#when-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+select { font: inherit; font-weight: 700; min-height: 44px; padding: 6px 12px; border: 2px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink); }
+#tomorrow-first { font-weight: 700; }
+#see-tomorrow { margin-top: 12px; }
 button { font: inherit; font-weight: 700; min-height: 44px; padding: 8px 18px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 button[aria-pressed="true"], form button:not(.quiet), #refresh { background: var(--ink); color: var(--bg); }
 button.quiet { border-color: transparent; color: var(--soft); font-weight: 400; text-decoration: underline; }
 button:disabled { opacity: 0.55; cursor: default; }
 :focus-visible { outline: 3px solid #0a84ff; outline-offset: 2px; }
-#date { margin-top: 22px; }
+#date { margin-top: 18px; }
 #all-day { color: var(--soft); }
 
 #conflicts p, #problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
@@ -87,7 +92,9 @@ summary::-webkit-details-marker { display: none; }
 .ahead ul { margin-top: 8px; }
 
 /* To do */
-#todo-problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
+.package { padding: 14px 0; border-top: 1px solid var(--rule); margin-top: 10px; }
+.actions { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+#todo-problem, #email-problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
 #todo .title { padding-top: 2px; }
 .overdue { color: var(--stairs); }
 .item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 14px 0; border-top: 1px solid var(--rule); }
