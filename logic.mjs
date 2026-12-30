@@ -24,6 +24,9 @@ export function todoSign(todos) {
   return { kind: 'todo', title: 'Nothing more on your calendar today', big: `${todos.length} to do`, small: `First: ${first.title}${first.due ?? first.when ? `. ${first.due ?? first.when}` : ''}${first.signature ? '. Someone must sign for it' : ''}`, event: null };
 }
 
+// Elevators that are out on the trips still ahead (D74), above everything else of the day
+export const elevatorSigns = (day, now) => day.events.filter((e) => e.elevator_alert && !e.covered && e.start_ms > now).map((e) => e.elevator_alert);
+
 // Tomorrow in a few words, under today (D64). tomorrow: a day of the view; todo: or null
 export function headsUp(tomorrow, todo) {
   const events = tomorrow.events.filter((e) => !e.covered && !e.home);
@@ -34,7 +37,7 @@ export function headsUp(tomorrow, todo) {
   return {
     first: first ? `${first.start}: ${first.title}${leave}` : 'Nothing scheduled',
     more: [tomorrow.all_day.length ? `All day: ${tomorrow.all_day.join(', ')}` : '', rest.length ? `Then ${rest.map((e) => `${e.title} (${e.start})`).join(', ')}` : ''].filter(Boolean).join('. '),
-    notes: [...tomorrow.conflicts, ...(tomorrow.notes ?? []).filter((n) => /airport/.test(n)), ...due],
+    notes: [...events.concat(tomorrow.events.filter((e) => e.home)).filter((e) => e.elevator_alert).map((e) => `${e.elevator_alert.title}: ${e.elevator_alert.text}`), ...tomorrow.conflicts, ...(tomorrow.notes ?? []).filter((n) => /airport/.test(n)), ...due],
   };
 }
 

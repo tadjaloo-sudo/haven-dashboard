@@ -71,6 +71,8 @@ summary::-webkit-details-marker { display: none; }
 .kind.step_free, .part.step_free h3 { color: var(--free); }
 .kind.stairs, .part.stairs h3 { color: var(--stairs); }
 .badge.warn { background: var(--notice); color: #111; }
+.elevator { display: block; width: 100%; background: var(--notice); color: #111; padding: 10px 14px; margin: 8px 0; border-radius: 4px; font-size: 16px; }
+.elevator strong { display: block; }
 .part { padding: 0 0 12px; }
 .part h3 { margin-top: 4px; }
 .part p + p { margin-top: 4px; }

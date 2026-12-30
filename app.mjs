@@ -3,7 +3,7 @@
 
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
-import { checkText, clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
+import { checkText, clock, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { createNudges } from './nudges.mjs';
 import { createRouteMap } from './route-map.mjs';
 import { SignInError, createSession } from './session.mjs';
@@ -16,7 +16,8 @@ const el = (tag, className, ...children) => {
   e.append(...children.filter((c) => c !== null && c !== undefined && c !== '' && c !== false));
   return e;
 };
-const ELEVATOR = 'Check: an elevator is out or planned out';
+// Shown before a route is opened, so that there is time to plan for it (D74).
+const alertBox = (a) => el('p', 'elevator', el('strong', '', a.title), a.text);
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
 const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
@@ -71,7 +72,7 @@ function wayTo(event, open) {
   const summary = el('summary', '',
     el('span', 'leave', event.leave ? `Leave ${event.home ? 'at about' : 'by'} ${clock(event.leave.at_ms, view)}` : 'No leave time'),
     way.label && el('span', `kind ${way.kind}`, way.label),
-    event.elevator_out && !past ? el('span', 'badge warn', ELEVATOR) : null);
+    event.elevator_alert && !past ? el('span', 'elevator', el('strong', '', 'Elevator out'), event.elevator_alert.text) : null);
   const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;
   summary.dataset.routes = routes > 1 ? `${routes} routes` : event.leave ? 'route' : 'why';
   const mapButton = (p) => {
@@ -156,7 +157,7 @@ function draw() {
   $('big').textContent = sign.big;
   $('small').textContent = sign.small;
   const way = sign.event && sign.kind !== 'done' ? wayOf(sign.event) : { label: null };
-  $('way').replaceChildren(...(way.label ? [el('span', `badge ${way.kind}`, way.label), sign.event.elevator_out && el('span', 'badge warn', ELEVATOR)].filter(Boolean) : []));
+  $('way').replaceChildren(...(way.label ? [el('span', `badge ${way.kind}`, way.label), sign.event.elevator_alert && alertBox(sign.event.elevator_alert)].filter(Boolean) : []));
 
   const problem = problemText(view.problems);
   $('problem').hidden = !problem;
@@ -198,7 +199,9 @@ function draw() {
   const focused = document.activeElement?.closest?.('details')?.dataset.id;
   $('date').textContent = day ? `${day.weekday} ${day.date_text}` : '';
   $('all-day').textContent = [day?.all_day.length && `All day: ${day.all_day.join(', ')}.`, ...(day?.notes ?? [])].filter(Boolean).join(' ');
-  $('conflicts').replaceChildren(...(day?.conflicts ?? []).map((c) => el('p', '', el('strong', '', 'Tight spot'), c)));
+  // The next trip's own is already at the top.
+  const signs = day ? elevatorSigns(day, shown === 0 ? now() : 0).filter((a) => shown !== 0 || a !== sign.event?.elevator_alert) : [];
+  $('conflicts').replaceChildren(...signs.map(alertBox), ...(day?.conflicts ?? []).map((c) => el('p', '', el('strong', '', 'Tight spot'), c)));
   const line = (day?.events ?? []).map((e) => ({ at: e.start_ms, rows: [wayTo(e, open), stop(e)].filter(Boolean) }));
   const wrote = (day?.reminders ?? []).map((r) => ({ at: r.start_ms ?? 0, rows: [reminder(r)] }));
   $('line').replaceChildren(...[...line, ...wrote].sort((a, b) => a.at - b.at).flatMap((x) => x.rows));
