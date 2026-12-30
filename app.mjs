@@ -4,6 +4,7 @@
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
 import { checkText, clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
+import { createNudges } from './nudges.mjs';
 import { SignInError, createSession } from './session.mjs';
 import { createTodo, nextTodos } from './todo.mjs';
 
@@ -17,10 +18,21 @@ const el = (tag, className, ...children) => {
 const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
-const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) => { if (CONFIG && !(await askHaven('', { id, done }))) throw new Error('not signed in'); } });
+const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
+const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, ask: (change) => askHaven('', change) });
+async function moveTodo(thing, day, undo) {
+  if (CONFIG) {
+    if (!(await askHaven('', { id: thing.id, move_to: day, undo }))) throw new Error('not signed in');
+    return load();
+  }
+  const item = view.todo.items.find((i) => i.id === thing.id);
+  const words = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+  const moves = item.moves + (undo ? -1 : 1);
+  Object.assign(item, { date: day, due: `${undo ? 'Back on' : 'Due'} ${words}`, group: day < view.days[0].date ? 'Overdue' : 'Next 7 days', moves, moved_often: moves >= 3 ? `You have moved this ${moves} times. Make it smaller, give it a fixed time, or let it go.` : null });
+}
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => { ask.state = nextState(decision); };
-const asks = createAsks({ $, el, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
+const asks = createAsks({ $, el, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
 let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
@@ -35,6 +47,12 @@ function stop(event) {
     event.airport && el('p', 'here', `${event.airport.text[0].toUpperCase()}${event.airport.text.slice(1)}`),
     event.covered && el('p', 'place', event.covered === 'you are away' ? 'While you are away' : `Covered ${event.covered}`),
     state === 'now' && shown === 0 && !event.covered ? el('p', 'here', 'Now') : null);
+}
+
+// Something to do that the person wrote on the calendar: no line stops there.
+function reminder(r) {
+  const done = view.todo?.items.some((i) => i.id === r.id && i.done);
+  return el('li', `stop remind${done ? ' done' : ''}`, el('p', 'time', r.start ?? 'Any time'), el('p', 'title', r.title), el('p', 'place', done ? 'Done' : 'To do'));
 }
 
 function wayTo(event, open) {
@@ -58,7 +76,7 @@ function dayList(day, label) {
   return el('section', 'day',
     el('h3', '', label ?? `${day.weekday} ${day.date_text}`),
     ...day.all_day.map((title) => el('p', 'row', el('span', 'when', 'All day'), el('span', 'what', title))),
-    ...day.events.map((e) => el('p', 'row', el('span', 'when', e.when), el('span', 'what', el('strong', '', e.title), (e.online || e.place) && el('span', 'place', e.online ? 'Online' : e.place)))),
+    ...day.events.map((e) => el('p', `row${e.reminder ? ' remind' : ''}`, el('span', 'when', e.when), el('span', 'what', el('strong', '', e.title), (e.online || e.place) && el('span', 'place', e.online ? 'Online' : e.place)))),
     day.all_day.length + day.events.length === 0 ? el('p', 'free', 'Nothing scheduled') : null);
 }
 
@@ -146,6 +164,8 @@ function draw() {
   todo.drawInfo(view.todo, view.email.lines.length);
   todo.draw(view.todo, shown === 'todo' || shown === 'info');
   asks.draw(view.asks, shown === 'todo');
+  nudges.draw();
+  if (shown !== 'todo') $('nudges').hidden = true;
   const waiting = waitingAsks(view.asks);
   $('ask-hint').hidden = shown !== 0 || waiting.length === 0;
   $('ask-hint-text').textContent = waiting.length === 1 ? `Haven asks: add ${waiting[0].title} to your calendar?` : `Haven has ${waiting.length} questions about your calendar.`;
@@ -157,8 +177,10 @@ function draw() {
   $('date').textContent = day ? `${day.weekday} ${day.date_text}` : '';
   $('all-day').textContent = [day?.all_day.length && `All day: ${day.all_day.join(', ')}.`, ...(day?.notes ?? [])].filter(Boolean).join(' ');
   $('conflicts').replaceChildren(...(day?.conflicts ?? []).map((c) => el('p', '', el('strong', '', 'Tight spot'), c)));
-  $('line').replaceChildren(...(day?.events ?? []).flatMap((e) => [wayTo(e, open), stop(e)].filter(Boolean)));
-  if (day && day.events.length === 0) $('line').append(el('li', 'stop', el('p', 'title', 'Nothing scheduled')));
+  const line = (day?.events ?? []).map((e) => ({ at: e.start_ms, rows: [wayTo(e, open), stop(e)].filter(Boolean) }));
+  const wrote = (day?.reminders ?? []).map((r) => ({ at: r.start_ms ?? 0, rows: [reminder(r)] }));
+  $('line').replaceChildren(...[...line, ...wrote].sort((a, b) => a.at - b.at).flatMap((x) => x.rows));
+  if (day && line.length + wrote.length === 0) $('line').append(el('li', 'stop', el('p', 'title', 'Nothing scheduled')));
   if (focused) document.querySelector(`details[data-id="${CSS.escape(focused)}"] summary`)?.focus();
 
   $('email-section').hidden = shown !== 'info' || view.email.lines.length === 0;
@@ -215,7 +237,9 @@ async function load() {
     if (!opened && todosFirst()) shown = 'todo';
     opened = true;
     show('today');
+    if (location.hash === '#todo') { shown = 'todo'; history.replaceState(null, '', location.pathname); }
     draw();
+    nudges.start();
   } catch {
     show('today');
     // What was there stays, with its own time next to it.
@@ -264,11 +288,14 @@ $('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); 
 $('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
 $('email-now').addEventListener('click', checkNow);
 $('undo-button').addEventListener('click', todo.undo);
+$('nudges-button').addEventListener('click', nudges.change);
+// A nudge was tapped while the page was open.
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'todo' && CONFIG && session.signedIn()) { shown = 'todo'; opened = true; load(); } });
 $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');

@@ -28,7 +28,7 @@ export function todoSign(todos) {
 export function headsUp(tomorrow, todo) {
   const events = tomorrow.events.filter((e) => !e.covered);
   const [first, ...rest] = events;
-  const leave = first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. Leave by ${first.leave_text}` : '';
+  const leave = first?.airport && first.leave ? `. Leave home by ${first.leave_text} by car, to be at the airport by ${first.airport.time}` : first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. Leave by ${first.leave_text}` : '';
   const due = [...(todo?.orders ?? []), ...(todo?.items ?? [])].filter((x) => !x.done && / tomorrow$/.test(x.due ?? x.when ?? '')).map((x) => (x.when ? `${x.title}: arrives tomorrow${x.signature ? ', someone must sign for it' : ''}` : `${x.title}: due tomorrow`))
     .concat((todo?.notices ?? []).filter((n) => !n.done && n.when === 'Tomorrow').map((n) => `${n.from}: ${n.title}`));
   return {
@@ -50,14 +50,14 @@ export function nextUp(day, now, view) {
       : { kind: 'done', title: 'All done for today', big: 'Nothing more', small: '', event: null };
   }
   const toStart = Math.ceil((event.start_ms - now) / MINUTE);
-  if (event.airport) {
+  if (event.airport && !event.leave) {
     const left = Math.ceil((event.airport.at_ms - now) / MINUTE);
     return { kind: left > 0 ? 'start' : 'late', title: event.title, big: left > 0 ? `Airport in ${span(left)}` : `Airport by ${event.airport.time}`, small: `${event.airport.text[0].toUpperCase()}${event.airport.text.slice(1)}.`, event };
   }
   if (!event.leave) return { kind: 'start', title: event.title, big: `In ${span(toStart)}`, small: `Starts at ${event.start}`, event };
   const toLeave = Math.ceil((event.leave.at_ms - now) / MINUTE);
   const at = clock(event.leave.at_ms, view);
-  if (toLeave > 0) return { kind: 'leave', title: event.title, big: `Leave in ${span(toLeave)}`, small: `Leave by ${at} to be there at ${event.start}`, event };
+  if (toLeave > 0) return { kind: 'leave', title: event.title, big: `Leave in ${span(toLeave)}`, small: `Leave by ${at} to be ${event.airport ? `at the airport by ${event.airport.time}` : `there at ${event.start}`}`, event };
   // Not a judgement: the person may be on the way already.
   return { kind: 'late', title: event.title, big: toLeave === 0 ? 'Leave now' : `Leave time was ${at}`, small: `Starts at ${event.start}. The trip takes about ${span(event.leave.minutes)}.`, event };
 }
@@ -71,12 +71,12 @@ export function monthTitle(days) {
 // How the way to an event is drawn, always with its words.
 export function wayOf(event) {
   if (!event.leave) return { kind: 'none', label: null };
-  const words = event.leave.step_free === true ? 'Step-free' : event.leave.step_free === false ? 'NOT step-free' : event.routes[0]?.kind === 'walk' ? 'Walk' : 'Your saved trip';
+  const words = event.leave.by_car ? 'By car' : event.leave.step_free === true ? 'Step-free' : event.leave.step_free === false ? 'NOT step-free' : event.routes[0]?.kind === 'walk' ? 'Walk' : 'Your saved trip';
   const kind = event.leave.step_free === true ? 'step_free' : event.leave.step_free === false ? 'stairs' : 'walk';
   return { kind, label: `${words}, about ${span(event.leave.minutes)}` };
 }
 
-const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list', asks: "Haven's questions" };
+const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list', reminders: 'What you wrote on your calendar to do', asks: "Haven's questions" };
 export const problemText = (names) => (names.length ? `${names.map((n) => PARTS[n] ?? n).join(' and ')} could not be read. Try again in a minute.` : null);
 
 // What came of "Check email now"

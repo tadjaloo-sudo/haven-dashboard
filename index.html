@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Only this site's own files may load, and only Supabase may be asked for data. No third-party anything. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'; worker-src 'self'; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#111111">
   <title>Haven today</title>
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-title" content="Haven">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.mjs"></script>
@@ -75,10 +76,11 @@
         <details id="done-list" class="more" hidden><summary id="done-count"></summary><div id="done-items"></div></details>
         <p id="todo-note" class="note"></p>
       </section>
+      <section id="nudges" aria-labelledby="nudges-title" hidden><h2 id="nudges-title">Nudges</h2><p id="nudges-text" role="status"></p><button id="nudges-button" type="button">Turn on nudges</button></section>
       <section id="soon" hidden><h2>To do in the next 7 days</h2><div id="soon-list"></div><button id="all-todos" type="button">See everything to do</button></section>
       <section id="info" aria-label="For your attention" hidden><div id="info-list"></div></section>
       <section id="email-section" hidden><h2>Appointments from your email</h2><ul id="email-lines"></ul><p id="email-note" class="note"></p></section>
-      <div id="undo" role="status" hidden><span>Checked off</span><button id="undo-button" type="button">Undo</button></div>
+      <div id="undo" role="status" hidden><span id="undo-text">Checked off</span><button id="undo-button" type="button">Undo</button></div>
       <section id="coming" hidden><h2>Coming up</h2><div id="coming-list"></div></section>
       <section id="briefing" hidden><h2>This morning's briefing</h2><p id="overview"></p><ul id="priorities"></ul><div id="prepare"><h3>To prepare</h3><ul id="preparation"></ul></div></section>
       <div id="email-check" hidden><p id="email-checked" class="note" role="status"></p><button id="email-now" type="button">Check email now</button></div>

@@ -53,6 +53,11 @@ button:disabled { opacity: 0.55; cursor: default; }
 #line > li.stop::after { content: ""; position: absolute; left: 2px; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 5px solid var(--line); }
 #line > li.stop.now::after { background: var(--notice); }
 #line > li.past { opacity: 0.65; }
+/* What the person wrote on the calendar to do: next to the line, not a stop on it */
+#line > li.remind::after { left: 6px; top: 5px; width: 14px; height: 14px; border: 3px solid var(--soft); background: var(--bg); }
+.remind .time, .remind .title, .remind strong { color: var(--soft); font-weight: 400; }
+#line > li.remind .title { font-size: 17px; }
+.remind.done .title { text-decoration: line-through; }
 .time { font-weight: 700; font-variant-numeric: tabular-nums; }
 .title { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .place, .note, #updated { color: var(--soft); }
@@ -105,6 +110,7 @@ summary::-webkit-details-marker { display: none; }
 .due { font-weight: 700; }
 .hint { background: var(--notice); color: #111; border-radius: 4px; padding: 8px 12px; margin-top: 8px; }
 .hint button { display: block; margin-top: 6px; border-color: #111; color: #111; }
+.emails { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .open-email { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 .item.done .title { font-weight: 400; text-decoration: line-through; }
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; list-style: none; margin-top: 8px; font-size: 14px; }
@@ -122,6 +128,16 @@ summary::-webkit-details-marker { display: none; }
 
 #email-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 28px; }
 #email-check p { flex: 1 1 14em; margin: 0; }
+
+/* Another day (D70) */
+.move { margin-top: 8px; }
+.move summary { width: fit-content; }
+.move summary::after, .move[open] summary::after { content: ""; }
+.move summary { text-decoration: underline; }
+.move .actions { margin-top: 4px; gap: 10px; }
+.move input { width: auto; font-size: 16px; min-height: 44px; }
+.move label { flex: 1 1 100%; }
+#nudges-button { margin-top: 10px; }
 
 /* Haven asks */
 .actions { flex-wrap: wrap; }

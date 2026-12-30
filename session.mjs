@@ -22,6 +22,13 @@ export function createSession({ url, key }, { fetch = globalThis.fetch.bind(glob
 
   return {
     signedIn: () => Boolean(refresh),
+    // The person's own address, from their sign-in. It is only used for links to their Gmail.
+    email() {
+      try {
+        const part = access.token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
+        return JSON.parse(atob(part)).email || null;
+      } catch { return null; }
+    },
     // The same answer whether or not the address is known.
     async sendCode(email) {
       const r = await post('otp', { email, create_user: false });

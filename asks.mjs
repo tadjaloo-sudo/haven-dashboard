@@ -1,7 +1,7 @@
 // Haven's questions (D66): the person picks answers, changes them as they like,
 // and saves them together. Nothing happens before Save, and Undo follows.
 
-import { emailLink } from './todo.mjs';
+import { emailButtons } from './todo.mjs';
 
 export const waitingAsks = (asks) => (asks ?? []).filter((a) => a.state === 'waiting');
 // Answers to pick from. After an undo a question is 'waiting' again.
@@ -26,7 +26,7 @@ export function summary(picked) {
 }
 
 // el, $: from app.mjs. save(ask, decision): gives one answer, or throws. reload(): reads the page again.
-export function createAsks({ $, el, save, reload }) {
+export function createAsks({ $, el, save, reload, account = () => null }) {
   let list = [], visible = false, busy = false, problem = null;
   const picked = new Map();
 
@@ -72,8 +72,7 @@ export function createAsks({ $, el, save, reload }) {
   }
 
   function card(ask) {
-    const href = emailLink(ask.email);
-    const link = href && Object.assign(el('a', 'open-email', 'Open email'), { href, target: '_blank', rel: 'noopener noreferrer' });
+    const link = emailButtons(el, { id: ask.email, title: ask.title, account: account() });
     const question = { done: 'Added to your Haven calendar', declined: 'You said no, so nothing was added', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Add this to your Haven calendar?';
     return el('div', 'package',
       el('p', 'place', question), el('p', 'title', ask.title), el('p', 'due', ask.when), ask.place && el('p', 'place', ask.place),
