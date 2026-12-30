@@ -35,11 +35,25 @@ export function stepsOf(map, { from = 'home', to = 'the event' } = {}) {
   return steps;
 }
 
+// The way in Google Maps, from where the person is by then: no start is given, so
+// Google isn't told one. With a walk of stepsOf(): only that walk. -> { href, text, note }
+export function googleLink(map, step = null) {
+  const walk = step?.kind === 'walk' && step.to ? step : null;
+  const to = walk?.to ?? map.to ?? map.rides.at(-1)?.to.at;
+  if (!to) return null;
+  const onFoot = Boolean(walk) || map.rides.length === 0;
+  return {
+    href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to.join(','))}&travelmode=${onFoot ? 'walking' : 'transit'}`,
+    text: walk && map.rides.length ? 'Open this walk in Google Maps' : 'Open in Google Maps',
+    note: `From where you are. Google picks its own way${map.avoid_steps ? ', which may have stairs' : ''}.`,
+  };
+}
+
 // Where the name beside each pin goes, so that no name covers another one.
 // spots: [{ x, y, width, height }], the first ones first -> 'right', 'left', 'above', 'below' or null: hidden
 export function placeNames(spots, size) {
   // No name on a pin, or under the buttons and the line that says whose map it is
-  const taken = [...spots.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]), [0, 0, 150, 58], [size.width - 48, 0, size.width, 104], [0, size.height - 56, size.width, size.height]];
+  const taken = [...spots.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]), [0, 0, 150, 58], [size.width - 48, 0, size.width, 146], [0, size.height - 56, size.width, size.height]];
   return spots.map(({ x, y, width, height }, own) => {
     const boxes = {
       right: [x + 12, y - height / 2, x + 12 + width, y + height / 2], left: [x - 12 - width, y - height / 2, x - 12, y + height / 2],
@@ -63,9 +77,17 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
   area.setAttribute('aria-label', 'Map. The route is also listed below.');
   box.setAttribute('aria-labelledby', title.id);
   note.setAttribute('role', 'status');
-  const whole = button('Whole route', () => open?.fit?.(open.all));
+  const link = el('a', 'open-email'), linkNote = el('span', 'place');
+  Object.assign(link, { target: '_blank', rel: 'noopener noreferrer' });
+  const google = el('p', 'map-google', link, linkNote);
+  const aim = (map, step) => {
+    const way = googleLink(map, step);
+    google.hidden = !way;
+    if (way) { link.href = way.href; link.textContent = way.text; linkNote.textContent = way.note; }
+  };
+  const whole = button('Whole route', () => { if (!open) return; aim(open.map); open.fit?.(open.all); });
   whole.className = 'map-whole';
-  box.append(el('div', 'map-head', title, button('Close', () => box.close())), el('div', 'map-middle', area, whole), el('div', 'map-foot', note, list));
+  box.append(el('div', 'map-head', title, button('Close', () => box.close())), el('div', 'map-middle', area, whole), el('div', 'map-foot', note, google, list));
   box.addEventListener('close', () => { open?.view?.remove(); open = null; area.replaceChildren(); });
 
   const badge = (ride) => {
@@ -77,14 +99,15 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
   };
 
   async function show(map, words) {
-    const steps = stepsOf(map, words), mine = { all: null };
+    const steps = stepsOf(map, words), mine = { all: null, map };
     open = mine;
+    aim(map);
     title.textContent = words.title;
     note.textContent = 'Loading the map…';
     note.hidden = whole.disabled = false;
     list.replaceChildren(...steps.map((s) => {
       const points = s.ride ? s.ride.line : [s.from, s.to].filter(Boolean);
-      const b = button('', () => open?.fit?.(points));
+      const b = button('', () => { aim(map, s); open?.fit?.(points); });
       b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), s.note && el('span', 'place', s.note)));
       return el('li', '', b);
     }));
@@ -110,12 +133,13 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     mine.all = lines.flatMap((l) => l.line);
     const view = new lib.Map({
       container: area, style: styles[dark ? 'dark' : 'light'], bounds: boundsOf(mine.all), fitBoundsOptions: { padding: ROOM, maxZoom: 16 },
-      minZoom: 8, maxZoom: 18, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: true },
+      minZoom: 8, maxZoom: 18, pitchWithRotate: false, touchPitch: false, // two fingers turn it, but never tilt it
+      attributionControl: { compact: true },
     });
     mine.view = view;
-    view.touchZoomRotate.disableRotation();
-    view.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
-    mine.fit = (points) => view.fitBounds(boundsOf(points), { padding: ROOM, maxZoom: 17, animate: !calm });
+    // The compass shows where north is; a tap on it puts north at the top again.
+    view.addControl(new lib.NavigationControl(), 'top-right');
+    mine.fit = (points) => view.fitBounds(boundsOf(points), { padding: ROOM, maxZoom: 17, animate: !calm, bearing: view.getBearing() });
     const straight = lines.some((l) => l.straight);
     const said = straight ? 'A dotted straight line means Haven could not work out the streets.' : '';
     let added = false;
