@@ -120,6 +120,9 @@ summary::-webkit-details-marker { display: none; }
 .more summary::before { content: "+"; width: 14px; }
 .more[open] summary::before { content: "\2212"; }
 
+#email-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 28px; }
+#email-check p { flex: 1 1 14em; margin: 0; }
+
 /* Haven asks */
 .actions { flex-wrap: wrap; }
 #asks .actions { gap: 10px; }

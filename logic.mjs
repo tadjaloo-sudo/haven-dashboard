@@ -79,5 +79,13 @@ export function wayOf(event) {
 const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing", todo: 'The To do list', asks: "Haven's questions" };
 export const problemText = (names) => (names.length ? `${names.map((n) => PARTS[n] ?? n).join(' and ')} could not be read. Try again in a minute.` : null);
 
+// What came of "Check email now"
+export const checkText = ({ result, emails }) => ({
+  read: emails === 0 ? 'No new emails.' : `Read ${emails === 1 ? '1 email' : `${emails} emails`}. What matters is on your lists.`,
+  busy: 'Haven is already reading your email. Tap Refresh in a minute.',
+  limit: 'That was the last time for today: 4 a day. Haven still reads your email by itself.',
+  slow: 'This takes longer than usual. Tap Refresh in a minute.',
+})[result] ?? 'Your email could not be read. Try again in a few minutes.';
+
 // Older than this, the page says so instead of looking current.
 export const isOld = (madeAt, now) => now - madeAt > 15 * MINUTE;

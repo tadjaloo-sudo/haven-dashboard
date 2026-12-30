@@ -3,7 +3,7 @@
 
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
-import { clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
+import { checkText, clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { SignInError, createSession } from './session.mjs';
 import { createTodo, nextTodos } from './todo.mjs';
 
@@ -21,7 +21,7 @@ const todo = createTodo({ $, el, changed: () => draw(), save: async (id, done) =
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => { ask.state = nextState(decision); };
 const asks = createAsks({ $, el, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
-let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false;
+let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -138,6 +138,9 @@ function draw() {
   }
   $('email-problem').hidden = calendar || !view.email.problem;
   $('email-problem').textContent = view.email.problem ?? '';
+  $('email-check').hidden = calendar || !view.email.can_check;
+  $('email-checked').textContent = [checking ? 'Reading your email. This can take a minute.' : view.email.checked_at_ms ? `Email last read at ${clock(view.email.checked_at_ms, view)}.` : 'Your email has not been read yet today.', checkSaid].filter(Boolean).join(' ');
+  $('email-now').disabled = checking;
   $('todo').hidden = shown !== 'todo';
   $('info').hidden = shown !== 'info';
   todo.drawInfo(view.todo, view.email.lines.length);
@@ -225,7 +228,28 @@ async function load() {
   }
 }
 
+async function checkNow() {
+  if (checking) return;
+  checking = true;
+  checkSaid = '';
+  draw();
+  let said;
+  try {
+    const answer = CONFIG ? await askHaven('', { check_email: true }) : { result: 'read', emails: 0 };
+    if (!answer) return;
+    said = checkText(answer);
+    if (CONFIG) await load(); else view.email.checked_at_ms = now();
+  } catch {
+    said = checkText({});
+  } finally {
+    checking = false;
+  }
+  checkSaid = said;
+  draw();
+}
+
 function pick(what) {
+  checkSaid = '';
   shown = what;
   picked = null;
   if (!view) return;
@@ -237,7 +261,8 @@ tabs.forEach((b) => b.addEventListener('click', () => {
 }));
 $('when').addEventListener('change', () => pick(/^\d$/.test($('when').value) ? Number($('when').value) : $('when').value));
 $('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); });
-$('refresh').addEventListener('click', load);
+$('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
+$('email-now').addEventListener('click', checkNow);
 $('undo-button').addEventListener('click', todo.undo);
 $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
