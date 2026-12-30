@@ -19,7 +19,7 @@ const WORDS = {
 
 // ask(change): sends it to Haven -> the answer. key(): Haven's public key, or null while nudges are off
 export function createNudges({ $, win = globalThis, ask, key, pretend = false }) {
-  let on = false, busy = false, problem = null;
+  let on = false, busy = false, problem = null, news = null;
   const state = () => (pretend ? 'can' : support(win));
   const worker = () => win.navigator.serviceWorker.register('sw.js');
   const current = async () => (await worker()).pushManager.getSubscription();
@@ -27,15 +27,17 @@ export function createNudges({ $, win = globalThis, ask, key, pretend = false })
   function draw() {
     const now = state();
     $('nudges').hidden = !key();
-    $('nudges-text').textContent = [problem, on ? WORDS.on : WORDS[now]].filter(Boolean).join(' ');
+    $('nudges-text').textContent = [problem ?? news, on ? WORDS.on : WORDS[now]].filter(Boolean).join(' ');
     $('nudges-button').hidden = now !== 'can';
     $('nudges-button').disabled = busy;
     $('nudges-button').textContent = on ? 'Turn off' : 'Turn on nudges';
+    $('nudges-test').hidden = !on || now !== 'can';
+    $('nudges-test').disabled = busy;
   }
   async function change() {
     if (busy) return;
     busy = true;
-    problem = null;
+    problem = news = null;
     try {
       if (pretend) on = !on;
       else if (on) {
@@ -55,8 +57,24 @@ export function createNudges({ $, win = globalThis, ask, key, pretend = false })
     busy = false;
     draw();
   }
+  // One notification now, to see that it works
+  async function test() {
+    if (busy || !on) return;
+    busy = true;
+    problem = news = null;
+    draw();
+    try {
+      const answer = pretend ? { sent: true } : await ask({ test_nudge: true });
+      if (answer?.sent) news = 'Sent. It should arrive within a few seconds.';
+      else problem = 'The test could not be sent.';
+    } catch {
+      problem = 'That did not work. Try again in a minute.';
+    }
+    busy = false;
+    draw();
+  }
   return {
-    draw, change,
+    draw, change, test,
     async start() {
       if (pretend || state() !== 'can' || !key()) return;
       on = win.Notification.permission === 'granted' && Boolean(await current().catch(() => null));

@@ -289,6 +289,7 @@ $('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
 $('email-now').addEventListener('click', checkNow);
 $('undo-button').addEventListener('click', todo.undo);
 $('nudges-button').addEventListener('click', nudges.change);
+$('nudges-test').addEventListener('click', nudges.test);
 // A nudge was tapped while the page was open.
 navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'todo' && CONFIG && session.signedIn()) { shown = 'todo'; opened = true; load(); } });
 $('asks-save-button').addEventListener('click', asks.saveAll);
