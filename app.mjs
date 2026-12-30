@@ -262,7 +262,7 @@ async function load() {
     if (!opened && todosFirst()) shown = 'todo';
     opened = true;
     show('today');
-    if (location.hash === '#todo') { shown = 'todo'; history.replaceState(null, '', location.pathname); }
+    if (['#todo', '#day'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : 'todo'; history.replaceState(null, '', location.pathname); }
     draw();
     nudges.start();
   } catch {
@@ -316,7 +316,7 @@ $('undo-button').addEventListener('click', todo.undo);
 $('nudges-button').addEventListener('click', nudges.change);
 $('nudges-test').addEventListener('click', nudges.test);
 // A nudge was tapped while the page was open.
-navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'todo' && CONFIG && session.signedIn()) { shown = 'todo'; opened = true; load(); } });
+navigator.serviceWorker?.addEventListener('message', (e) => { if (['todo', 'day'].includes(e.data) && CONFIG && session.signedIn()) { shown = e.data === 'day' ? 0 : 'todo'; opened = true; load(); } });
 $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
