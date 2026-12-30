@@ -26,7 +26,9 @@ function stop(event) {
     el('p', 'time', `${event.start} to ${event.end}`),
     el('p', 'title', event.title),
     place && el('p', 'place', place),
-    state === 'now' && shown === 0 ? el('p', 'here', 'Now') : null);
+    event.airport && el('p', 'here', `${event.airport.text[0].toUpperCase()}${event.airport.text.slice(1)}`),
+    event.covered && el('p', 'place', event.covered === 'you are away' ? 'While you are away' : `Covered ${event.covered}`),
+    state === 'now' && shown === 0 && !event.covered ? el('p', 'here', 'Now') : null);
 }
 
 function wayTo(event, open) {
@@ -119,7 +121,7 @@ function draw() {
   const open = new Set([...document.querySelectorAll('#line details[open]')].map((d) => d.dataset.id));
   const focused = document.activeElement?.closest?.('details')?.dataset.id;
   $('date').textContent = day ? `${day.weekday} ${day.date_text}` : '';
-  $('all-day').textContent = day?.all_day.length ? `All day: ${day.all_day.join(', ')}` : '';
+  $('all-day').textContent = [day?.all_day.length && `All day: ${day.all_day.join(', ')}.`, ...(day?.notes ?? [])].filter(Boolean).join(' ');
   $('conflicts').replaceChildren(...(day?.conflicts ?? []).map((c) => el('p', '', el('strong', '', 'Tight spot'), c)));
   $('line').replaceChildren(...(day?.events ?? []).flatMap((e) => [wayTo(e, open), stop(e)].filter(Boolean)));
   if (day && day.events.length === 0) $('line').append(el('li', 'stop', el('p', 'title', 'Nothing scheduled')));

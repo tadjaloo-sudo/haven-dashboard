@@ -18,6 +18,8 @@ export const stateOf = (event, now) => (event.end_ms <= now ? 'past' : event.sta
 // The sign at the top: the next thing to do.
 // -> { kind: 'leave' | 'late' | 'start' | 'done' | 'empty', title, big, small, event }
 export function nextUp(day, now, view) {
+  // What happens at home while the person is away is not their next thing.
+  day = { ...day, events: day.events.filter((e) => !e.covered) };
   if (day.events.length === 0) return { kind: 'empty', title: 'Nothing scheduled', big: 'A free day', small: '', event: null };
   const event = day.events.find((e) => e.start_ms > now);
   if (!event) {
@@ -27,6 +29,10 @@ export function nextUp(day, now, view) {
       : { kind: 'done', title: 'All done for today', big: 'Nothing more', small: '', event: null };
   }
   const toStart = Math.ceil((event.start_ms - now) / MINUTE);
+  if (event.airport) {
+    const left = Math.ceil((event.airport.at_ms - now) / MINUTE);
+    return { kind: left > 0 ? 'start' : 'late', title: event.title, big: left > 0 ? `Airport in ${span(left)}` : `Airport by ${event.airport.time}`, small: `${event.airport.text[0].toUpperCase()}${event.airport.text.slice(1)}.`, event };
+  }
   if (!event.leave) return { kind: 'start', title: event.title, big: `In ${span(toStart)}`, small: `Starts at ${event.start}`, event };
   const toLeave = Math.ceil((event.leave.at_ms - now) / MINUTE);
   const at = clock(event.leave.at_ms, view);
