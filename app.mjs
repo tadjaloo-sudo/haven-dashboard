@@ -20,9 +20,9 @@ const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
 const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, ask: (change) => askHaven('', change) });
-async function moveTodo(thing, day, undo) {
+async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
-    const answer = await askHaven('', { id: thing.id, move_to: day, undo });
+    const answer = await askHaven('', { id: thing.id, move_to: day, undo, time, ...(undo && { minutes: thing.minutes }) });
     if (!answer) throw new Error('not signed in');
     if (!answer.ok) throw new Error(answer.problem);
     return load();
@@ -30,7 +30,7 @@ async function moveTodo(thing, day, undo) {
   const item = view.todo.items.find((i) => i.id === thing.id);
   const words = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
   const moves = item.moves + (undo ? -1 : 1);
-  Object.assign(item, { date: day, due: `${undo ? 'Back on' : 'Due'} ${words}`, group: day < view.days[0].date ? 'Overdue' : 'Next 7 days', moves, moved_often: moves >= 3 ? `You have moved this ${moves} times. Make it smaller, give it a fixed time, or let it go.` : null });
+  Object.assign(item, { date: day, time, from: `your calendar${time ? `, ${new Date(`${day}T${time}:00Z`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })}` : ''}`, due: `${undo ? 'Back on' : 'Due'} ${words}`, group: day < view.days[0].date ? 'Overdue' : 'Next 7 days', moves, moved_often: moves >= 3 ? `You have moved this ${moves} times. Make it smaller, give it a fixed time, or let it go.` : null });
 }
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => { ask.state = nextState(decision); };

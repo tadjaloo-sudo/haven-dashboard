@@ -41,9 +41,16 @@ export const nextTodos = (todo) => {
   return [...soon, ...todo.items.filter((i) => !i.done && !soon.includes(i))];
 };
 
+// The days to pick from: today only for what is late, then tomorrow and the two
+// after it, by name. The date field is for later ones.
+const MORE = 'other';
+export const inDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const dayChoices = (today, isLate) => [...(isLate ? [[today, 'Today']] : []), [inDays(today, 1), 'Tomorrow'],
+  ...[2, 3].map((n) => [inDays(today, n), new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${inDays(today, n)}T12:00:00Z`))]), [MORE, 'Another day']];
 const dayAfter = (date) => new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 // Why the calendar wasn't changed
 const PROBLEMS = {
+  past: 'That time has already passed. Pick a later one.',
   two: 'Two with this name are on that day, so nothing was moved. Move it in Google Calendar.',
   refused: 'Google Calendar did not allow it, so nothing was moved.',
   changed: 'It was just changed in Google Calendar, so nothing was moved. Try again.',
@@ -52,11 +59,12 @@ const PROBLEMS = {
 };
 export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${moves} times`}` : null);
 
-// today(): the day of the list, 2027-01-05. move(thing, day, undo): keeps it and reads the list again, or throws,
+// today(): the day of the list, 2027-01-05. move(thing, day, undo, time): keeps it and reads the list again, or throws,
 // with a word from PROBLEMS as its message if there is one. inCalendar(): moves the event in Google Calendar too
 // el, $: from app.mjs. save(thing, done): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
 export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false }) {
   let last = null, problem = null;
+  const picked = new Map(); // what was chosen but not moved yet: the page draws itself again now and then
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
   async function set(thing, done) {
@@ -79,14 +87,15 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
   }
 
   // To another day, on Haven's list (D70) and, if Haven may, on the calendar (D71).
-  async function moveTo(thing, day, undo = false) {
+  async function moveTo(thing, day, time, undo = false) {
     if (thing.saving || !day) return;
     document.activeElement?.blur?.();
-    const before = { id: thing.id, title: thing.title, date: thing.date };
+    const before = { id: thing.id, title: thing.title, date: thing.date, time: thing.time, minutes: thing.minutes };
     thing.saving = true;
     problem = null;
     try {
-      await move(thing, day, undo);
+      await move(thing, day, undo, time);
+      picked.delete(thing.id);
       last = undo ? null : { moved: before };
     } catch (error) {
       problem = PROBLEMS[error?.message] ?? 'That could not be moved. Pick a day from today on, or try again in a minute.';
@@ -97,11 +106,27 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
   }
   function mover(thing) {
     if (!move || !thing.can_move || thing.done) return null;
-    const input = el('input');
-    Object.assign(input, { type: 'date', id: `move-${thing.id}`, min: today(), value: dayAfter(today()) });
-    const label = el('label', '', 'Another day');
-    label.htmlFor = input.id;
-    const box = el('details', 'move', el('summary', '', 'Move to another day'), el('div', 'actions', button('', 'Tomorrow', () => moveTo(thing, dayAfter(today()))), label, input, button('', 'Move', () => moveTo(thing, input.value))), inCalendar() && el('p', 'place', 'Also moves it in your Google Calendar.'));
+    const pick = picked.get(thing.id) ?? { day: dayAfter(today()), other: inDays(today(), 4), time: thing.time ?? '' };
+    const keep = (change) => { Object.assign(pick, change); picked.set(thing.id, pick); };
+    const field = (type, name, text, value, onInput) => {
+      const input = el('input'), label = el('label', '', text);
+      Object.assign(input, { type, id: `${name}-${thing.id}`, value });
+      input.addEventListener('input', () => onInput(input.value));
+      label.htmlFor = input.id;
+      return { input, row: el('div', 'field', label, input) };
+    };
+    const date = field('date', 'day', 'Which day?', pick.other, (other) => keep({ other }));
+    date.input.min = inDays(today(), 1);
+    const time = field('time', 'time', thing.time ? 'What time?' : 'What time? Leave it empty for no time.', pick.time, (value) => keep({ time: value }));
+    const days = dayChoices(today(), thing.date < today()).map(([day, text]) => {
+      const b = button('', text, () => { keep({ day }); show(); if (day === MORE) date.input.focus(); });
+      b.dataset.day = day;
+      return b;
+    });
+    const show = () => { for (const b of days) b.setAttribute('aria-pressed', String(b.dataset.day === pick.day)); date.row.hidden = pick.day !== MORE; };
+    show();
+    const box = el('details', 'move', el('summary', '', 'Move to another day'), el('div', 'actions', ...days), date.row, time.row,
+      el('div', 'actions', button('go', 'Move', () => moveTo(thing, pick.day === MORE ? pick.other : pick.day, pick.time || null))), inCalendar() && el('p', 'place', 'Also moves it in your Google Calendar.'));
     box.dataset.move = thing.id;
     return box;
   }
@@ -176,7 +201,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       const soon = soonOf(todo);
       $('soon-list').replaceChildren(...(soon.length ? soon.map((x) => el('div', 'soon-row', el('p', '', el('strong', '', x.title)), x.signature && el('span', 'badge warn', 'Someone must sign for it'), el('p', 'place', x.due ?? x.when))) : [el('p', 'free', 'Nothing due in the next 7 days')]));
     },
-    undo: () => { if (last?.moved) moveTo(last.moved, last.moved.date, true); else if (last) set(last, false); },
-    forget: () => { last = null; problem = null; },
+    undo: () => { if (last?.moved) moveTo(last.moved, last.moved.date, last.moved.time ?? null, true); else if (last) set(last, false); },
+    forget: () => { last = null; problem = null; picked.clear(); },
   };
 }
