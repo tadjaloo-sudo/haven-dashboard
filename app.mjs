@@ -18,11 +18,13 @@ const el = (tag, className, ...children) => {
 const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
-const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
+const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo) {
   if (CONFIG) {
-    if (!(await askHaven('', { id: thing.id, move_to: day, undo }))) throw new Error('not signed in');
+    const answer = await askHaven('', { id: thing.id, move_to: day, undo });
+    if (!answer) throw new Error('not signed in');
+    if (!answer.ok) throw new Error(answer.problem);
     return load();
   }
   const item = view.todo.items.find((i) => i.id === thing.id);

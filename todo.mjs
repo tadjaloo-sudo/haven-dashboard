@@ -42,11 +42,20 @@ export const nextTodos = (todo) => {
 };
 
 const dayAfter = (date) => new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+// Why the calendar wasn't changed
+const PROBLEMS = {
+  two: 'Two with this name are on that day, so nothing was moved. Move it in Google Calendar.',
+  refused: 'Google Calendar did not allow it, so nothing was moved.',
+  changed: 'It was just changed in Google Calendar, so nothing was moved. Try again.',
+  not_reached: 'Google Calendar did not answer, so nothing was moved. Try again in a minute.',
+  unclear: 'Google Calendar did not answer clearly. Look there before you try again.',
+};
 export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${moves} times`}` : null);
 
-// today(): the day of the list, 2027-01-05. move(thing, day, undo): keeps it and reads the list again, or throws.
+// today(): the day of the list, 2027-01-05. move(thing, day, undo): keeps it and reads the list again, or throws,
+// with a word from PROBLEMS as its message if there is one. inCalendar(): moves the event in Google Calendar too
 // el, $: from app.mjs. save(thing, done): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
-export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null }) {
+export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false }) {
   let last = null, problem = null;
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -69,7 +78,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     changed();
   }
 
-  // To another day: only Haven's own list, never the calendar (D70).
+  // To another day, on Haven's list (D70) and, if Haven may, on the calendar (D71).
   async function moveTo(thing, day, undo = false) {
     if (thing.saving || !day) return;
     document.activeElement?.blur?.();
@@ -79,8 +88,8 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     try {
       await move(thing, day, undo);
       last = undo ? null : { moved: before };
-    } catch {
-      problem = 'That could not be moved. Pick a day from today on, or try again in a minute.';
+    } catch (error) {
+      problem = PROBLEMS[error?.message] ?? 'That could not be moved. Pick a day from today on, or try again in a minute.';
     }
     thing.saving = false;
     changed();
@@ -92,7 +101,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     Object.assign(input, { type: 'date', id: `move-${thing.id}`, min: today(), value: dayAfter(today()) });
     const label = el('label', '', 'Another day');
     label.htmlFor = input.id;
-    const box = el('details', 'move', el('summary', '', 'Move to another day'), el('div', 'actions', button('', 'Tomorrow', () => moveTo(thing, dayAfter(today()))), label, input, button('', 'Move', () => moveTo(thing, input.value))));
+    const box = el('details', 'move', el('summary', '', 'Move to another day'), el('div', 'actions', button('', 'Tomorrow', () => moveTo(thing, dayAfter(today()))), label, input, button('', 'Move', () => moveTo(thing, input.value))), inCalendar() && el('p', 'place', 'Also moves it in your Google Calendar.'));
     box.dataset.move = thing.id;
     return box;
   }
@@ -138,7 +147,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       $('todo-problem').hidden = !problem && Boolean(todo);
       $('todo-problem').textContent = problem ?? (todo ? '' : 'The To do list could not be read. Try again in a minute.');
       $('undo').hidden = !last || !todo || !visible;
-      $('undo-text').textContent = last?.moved ? 'Moved' : 'Checked off';
+      $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : 'Checked off';
       // The page draws itself again now and then: not while a day is being picked.
       if (document.activeElement?.closest?.('[data-move]')) return;
       const opened = [...document.querySelectorAll('[data-move][open]')].map((d) => d.dataset.move);
