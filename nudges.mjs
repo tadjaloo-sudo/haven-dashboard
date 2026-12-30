@@ -14,25 +14,33 @@ const WORDS = {
   home: 'To get nudges on an iPhone, open Haven from its icon on your home screen.',
   blocked: 'Notifications are switched off for Haven in the settings of this device.',
   on: 'Nudges are on for this device.',
+  // On for the person, but not in this browser, such as Safari after a tap on the widget.
+  onHome: 'Nudges are on. To turn them off, open Haven from its icon on your home screen.',
+  onOther: 'Nudges are on for another device.',
   can: 'Get a notification when something you planned is still open an hour later.',
 };
 
-// ask(change): sends it to Haven -> the answer. key(): Haven's public key, or null while nudges are off
-export function createNudges({ $, win = globalThis, ask, key, pretend = false }) {
-  let on = false, busy = false, problem = null, news = null;
+// ask(change): sends it to Haven -> the answer. key(): Haven's public key, or null while nudges are off.
+// anywhere(): whether the person has turned them on for any device; the tests go to all of them
+export function createNudges({ $, win = globalThis, ask, key, anywhere = () => false, pretend = false }) {
+  let on = false, known = false, turnedOff = false, busy = false, problem = null, news = null;
   const state = () => (pretend ? 'can' : support(win));
   const worker = () => win.navigator.serviceWorker.register('sw.js');
   const current = async () => (await worker()).pushManager.getSubscription();
 
   function draw() {
     const now = state();
+    // Where it can be on in this browser, first find out whether it is.
+    const other = !on && !turnedOff && (known || now !== 'can') && anywhere();
     $('nudges').hidden = !key();
-    $('nudges-text').textContent = [problem ?? news, on ? WORDS.on : WORDS[now]].filter(Boolean).join(' ');
+    $('nudges-text').textContent = [problem ?? news, on ? WORDS.on : other ? (now === 'home' ? WORDS.onHome : WORDS.onOther) : null, on || (other && now === 'home') ? null : WORDS[now]].filter(Boolean).join(' ');
     $('nudges-button').hidden = now !== 'can';
     $('nudges-button').disabled = busy;
     $('nudges-button').textContent = on ? 'Turn off' : 'Turn on nudges';
-    $('nudges-test').hidden = !on || now !== 'can';
+    $('nudges-test').hidden = !(on && now === 'can') && !other;
     $('nudges-test').disabled = busy;
+    $('nudges-test-elevator').hidden = $('nudges-test').hidden;
+    $('nudges-test-elevator').disabled = busy;
   }
   async function change() {
     if (busy) return;
@@ -44,6 +52,7 @@ export function createNudges({ $, win = globalThis, ask, key, pretend = false })
         const old = await current();
         if (old) { await ask({ device_off: old.endpoint }); await old.unsubscribe(); }
         on = false;
+        turnedOff = true;
       } else if (await win.Notification.requestPermission() === 'granted') { // first, right after the tap: an iPhone insists
         const found = await (await worker()).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key()) });
         const answer = await ask({ device: found.toJSON() });
@@ -57,14 +66,14 @@ export function createNudges({ $, win = globalThis, ask, key, pretend = false })
     busy = false;
     draw();
   }
-  // One notification now, to see that it works
-  async function test() {
-    if (busy || !on) return;
+  // One notification now, to see that it works; kind 'elevator': a made-up outage (D75)
+  async function test(kind = true) {
+    if (busy || !(on || anywhere())) return;
     busy = true;
     problem = news = null;
     draw();
     try {
-      const answer = pretend ? { sent: true } : await ask({ test_nudge: true });
+      const answer = pretend ? { sent: true } : await ask({ test_nudge: kind });
       if (answer?.sent) news = 'Sent. It should arrive within a few seconds.';
       else problem = 'The test could not be sent.';
     } catch {
@@ -78,6 +87,7 @@ export function createNudges({ $, win = globalThis, ask, key, pretend = false })
     async start() {
       if (pretend || state() !== 'can' || !key()) return;
       on = win.Notification.permission === 'granted' && Boolean(await current().catch(() => null));
+      known = true;
       draw();
     },
     // Signing out also turns them off here: titles must not keep arriving.

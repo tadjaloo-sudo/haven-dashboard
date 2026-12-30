@@ -27,7 +27,7 @@ const routeMap = createRouteMap({
   // A square without streets, such as the harbour, has no file.
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
-const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, ask: (change) => askHaven('', change) });
+const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
     const answer = await askHaven('', { id: thing.id, move_to: day, undo, time, ...(undo && { minutes: thing.minutes }) });
@@ -314,7 +314,8 @@ $('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
 $('email-now').addEventListener('click', checkNow);
 $('undo-button').addEventListener('click', todo.undo);
 $('nudges-button').addEventListener('click', nudges.change);
-$('nudges-test').addEventListener('click', nudges.test);
+$('nudges-test').addEventListener('click', () => nudges.test());
+$('nudges-test-elevator').addEventListener('click', () => nudges.test('elevator'));
 // A nudge was tapped while the page was open.
 navigator.serviceWorker?.addEventListener('message', (e) => { if (['todo', 'day'].includes(e.data) && CONFIG && session.signedIn()) { shown = e.data === 'day' ? 0 : 'todo'; opened = true; load(); } });
 $('asks-save-button').addEventListener('click', asks.saveAll);
