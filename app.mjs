@@ -5,6 +5,7 @@ import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
 import { checkText, clock, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
 import { createNudges } from './nudges.mjs';
+import { createRouteMap } from './route-map.mjs';
 import { SignInError, createSession } from './session.mjs';
 import { createTodo, nextTodos } from './todo.mjs';
 
@@ -19,6 +20,12 @@ const ELEVATOR = 'Check: an elevator is out or planned out';
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
 const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
+const routeMap = createRouteMap({
+  el,
+  load: async () => { const lib = await import('./maplibre/maplibre-gl.mjs'); lib.setWorkerUrl(new URL('./maplibre/maplibre-gl-worker.mjs', import.meta.url).href); return lib; },
+  // A square without streets, such as the harbour, has no file.
+  read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
+});
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
@@ -67,7 +74,20 @@ function wayTo(event, open) {
     event.elevator_out && !past ? el('span', 'badge warn', ELEVATOR) : null);
   const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;
   summary.dataset.routes = routes > 1 ? `${routes} routes` : event.leave ? 'route' : 'why';
-  const details = el('details', '', summary, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)))));
+  const mapButton = (p) => {
+    if (p.drive_to) {
+      const a = el('a', 'open-email', 'Open in Google Maps, with traffic now');
+      Object.assign(a, { href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.drive_to)}&travelmode=driving`, target: '_blank', rel: 'noopener noreferrer' });
+      return a;
+    }
+    if (!p.map) return null;
+    const b = el('button', 'show-map', 'Show map');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Show map: ${p.label ?? 'route'}, to ${event.title}`);
+    b.addEventListener('click', () => routeMap.show(p.map, { title: event.title, from: event.from ?? 'home', to: event.place ? event.place.split(',')[0] : event.title }));
+    return b;
+  };
+  const details = el('details', '', summary, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)), mapButton(p))));
   details.dataset.id = event.id;
   details.open = open.has(event.id);
   return el('li', `way ${way.kind}${past ? ' past' : ''}`, details);
@@ -298,7 +318,7 @@ $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); routeMap.close(); view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');

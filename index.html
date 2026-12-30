@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Only this site's own files may load, and only Supabase may be asked for data. No third-party anything. -->
+  <!-- Only this site's own files may run. Only Supabase is asked for data, and OpenFreeMap for the ground of a map (D72). -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'; worker-src 'self'; manifest-src 'self'">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co https://tiles.openfreemap.org; form-action 'none'; base-uri 'none'; worker-src 'self'; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#111111">
@@ -14,6 +14,7 @@
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-title" content="Haven">
+  <link rel="stylesheet" href="maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.mjs"></script>
 </head>

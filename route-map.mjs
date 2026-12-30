@@ -1,0 +1,168 @@
+// The map of one route (D72): the walk to the station, each ride, and the walk
+// at the end, on a map that can be zoomed. It fills the screen, so that two
+// fingers zoom the map and not the page. The map itself is loaded on the first
+// tap only. The walks are worked out here on the device (walk.mjs).
+
+import { metres, walkBetween } from './walk.mjs';
+
+const STYLES = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
+const BLANK = { version: 8, sources: {}, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#8a8a8a' } }] };
+const SAME_PLACE = 60; // metres: a change without a walk worth drawing
+const GIVE_UP_MS = 8000;
+const ROOM = { top: 84, bottom: 56, left: 44, right: 56 }; // for the buttons and names on the map
+
+const flip = (line) => line.map(([lat, lon]) => [lon, lat]); // the map wants them the other way round
+export const boundsOf = (points) => [[Math.min(...points.map((p) => p[1])), Math.min(...points.map((p) => p[0]))], [Math.max(...points.map((p) => p[1])), Math.max(...points.map((p) => p[0]))]];
+const about = (minutes) => (minutes ? `about ${minutes} min` : null);
+const freeText = (stop) => (stop.step_free ? 'step-free' : 'NOT step-free');
+
+// The route in steps, as listed under the map and drawn on it.
+// -> [{ kind: 'walk' | 'ride', text, note, from, to (points or null), ride? }]
+export function stepsOf(map, { from = 'home', to = 'the event' } = {}) {
+  const { rides, walks } = map;
+  if (rides.length === 0) return [{ kind: 'walk', text: `Walk to ${to}`, note: about(walks[0]), from: map.from, to: map.to }];
+  const steps = [{ kind: 'walk', text: `Walk from ${from} to ${rides[0].from.name}`, note: [about(walks[0]), !map.from && 'not drawn'].filter(Boolean).join(', '), from: map.from, to: rides[0].from.at }];
+  rides.forEach((ride, i) => {
+    const before = rides[i - 1];
+    if (before && metres(before.to.at, ride.from.at) > SAME_PLACE) steps.push({ kind: 'walk', text: `Change to ${ride.from.name}`, note: null, from: before.to.at, to: ride.from.at });
+    steps.push({
+      kind: 'ride', ride, from: ride.from.at, to: ride.to.at, text: `${ride.from.name} to ${ride.to.name}`,
+      note: [`${ride.stops} ${ride.stops === 1 ? 'stop' : 'stops'}`, about(ride.minutes), ride.bus ? null : `get on ${freeText(ride.from)}, get off ${freeText(ride.to)}`].filter(Boolean).join(', '),
+    });
+  });
+  const last = rides.at(-1).to;
+  steps.push({ kind: 'walk', text: `Walk from ${last.name} to ${to}`, note: [about(walks[1]), !map.to && 'not drawn'].filter(Boolean).join(', '), from: last.at, to: map.to });
+  return steps;
+}
+
+// Where the name beside each pin goes, so that no name covers another one.
+// spots: [{ x, y, width, height }], the first ones first -> 'right', 'left', 'above', 'below' or null: hidden
+export function placeNames(spots, size) {
+  // No name on a pin, or under the buttons and the line that says whose map it is
+  const taken = [...spots.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]), [0, 0, 150, 58], [size.width - 48, 0, size.width, 104], [0, size.height - 56, size.width, size.height]];
+  return spots.map(({ x, y, width, height }, own) => {
+    const boxes = {
+      right: [x + 12, y - height / 2, x + 12 + width, y + height / 2], left: [x - 12 - width, y - height / 2, x - 12, y + height / 2],
+      above: [x - width / 2, y - 12 - height, x + width / 2, y - 12], below: [x - width / 2, y + 12, x + width / 2, y + 12 + height],
+    };
+    const fits = ([l, t, r, b]) => l >= 0 && t >= 0 && r <= size.width && b <= size.height && taken.every((o, i) => i === own || r <= o[0] || l >= o[2] || b <= o[1] || t >= o[3]);
+    const side = Object.keys(boxes).find((k) => fits(boxes[k])) ?? null;
+    if (side) taken.push(boxes[side]);
+    return side;
+  });
+}
+
+// el: from app.mjs. load(): the map library. read(square): from walk.mjs. styles: other ones for the made-up day
+export function createRouteMap({ el, load, read, styles = STYLES }) {
+  let open = null;
+  const box = el('dialog', 'route-map');
+  const title = el('h2'), list = el('ol', 'map-steps'), area = el('div', 'map-area'), note = el('p', 'map-note');
+  const button = (text, onClick) => { const b = el('button', '', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+  title.id = 'route-map-title';
+  area.setAttribute('role', 'application');
+  area.setAttribute('aria-label', 'Map. The route is also listed below.');
+  box.setAttribute('aria-labelledby', title.id);
+  note.setAttribute('role', 'status');
+  const whole = button('Whole route', () => open?.fit?.(open.all));
+  whole.className = 'map-whole';
+  box.append(el('div', 'map-head', title, button('Close', () => box.close())), el('div', 'map-middle', area, whole), el('div', 'map-foot', note, list));
+  box.addEventListener('close', () => { open?.view?.remove(); open = null; area.replaceChildren(); });
+
+  const badge = (ride) => {
+    const b = el('span', 'bullet', ride.route.replace(/^(\d)X$/, '$1').replace(/^(GS|FS|H)$/, 'S'));
+    b.style.background = ride.color;
+    b.style.color = ride.color === '#f6bc26' ? '#111' : '#fff';
+    if (ride.bus) b.classList.add('bus');
+    return b;
+  };
+
+  async function show(map, words) {
+    const steps = stepsOf(map, words), mine = { all: null };
+    open = mine;
+    title.textContent = words.title;
+    note.textContent = 'Loading the map…';
+    note.hidden = whole.disabled = false;
+    list.replaceChildren(...steps.map((s) => {
+      const points = s.ride ? s.ride.line : [s.from, s.to].filter(Boolean);
+      const b = button('', () => open?.fit?.(points));
+      b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), s.note && el('span', 'place', s.note)));
+      return el('li', '', b);
+    }));
+    if (!document.body.contains(box)) document.body.append(box);
+    box.showModal();
+    try {
+      const [lib, lines] = await Promise.all([load(), Promise.all(steps.map(async (s) => {
+        if (s.ride) return { ...s, line: s.ride.line };
+        if (!s.from || !s.to) return null;
+        const way = await walkBetween(s.from, s.to, { read, stepFree: map.avoid_steps }).catch(() => null);
+        return { ...s, line: way?.line ?? [s.from, s.to], straight: !way };
+      }))]);
+      if (open !== mine) return;
+      draw(mine, lib, map, lines.filter(Boolean));
+    } catch {
+      if (open === mine) { note.textContent = 'The map could not be loaded. The route is listed below.'; whole.disabled = true; }
+    }
+  }
+
+  function draw(mine, lib, map, lines) {
+    const dark = getComputedStyle(document.body).colorScheme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    mine.all = lines.flatMap((l) => l.line);
+    const view = new lib.Map({
+      container: area, style: styles[dark ? 'dark' : 'light'], bounds: boundsOf(mine.all), fitBoundsOptions: { padding: ROOM, maxZoom: 16 },
+      minZoom: 8, maxZoom: 18, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: true },
+    });
+    mine.view = view;
+    view.touchZoomRotate.disableRotation();
+    view.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+    mine.fit = (points) => view.fitBounds(boundsOf(points), { padding: ROOM, maxZoom: 17, animate: !calm });
+    const straight = lines.some((l) => l.straight);
+    const said = straight ? 'A dotted straight line means Haven could not work out the streets.' : '';
+    let added = false;
+    const add = () => {
+      if (added || open !== mine) return;
+      added = true;
+      // The walks are drawn last, so that a ride along the same street doesn't hide them.
+      [...lines].sort((a, b) => Boolean(b.ride) - Boolean(a.ride)).forEach((l, i) => {
+        const id = `leg-${i}`, paint = l.ride ? { 'line-color': l.ride.color, 'line-width': 7 } : { 'line-color': dark ? '#ffffff' : '#111111', 'line-width': 5, 'line-dasharray': [0, 1.8] };
+        view.addSource(id, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: flip(l.line) } } });
+        const layout = { 'line-cap': 'round', 'line-join': 'round' };
+        if (l.ride) view.addLayer({ id: `${id}-edge`, type: 'line', source: id, layout, paint: { 'line-color': dark ? '#000000' : '#ffffff', 'line-width': 11 } });
+        view.addLayer({ id, type: 'line', source: id, layout, paint });
+      });
+      note.textContent = said;
+      note.hidden = !said;
+    };
+    view.on('style.load', add);
+    // Without the ground map, the route is still drawn, on a plain ground.
+    const timer = setTimeout(() => { if (!added && open === mine) { view.setStyle(BLANK); note.textContent = 'The map behind the route could not be loaded.'; note.hidden = false; } }, GIVE_UP_MS);
+    view.once('style.load', () => clearTimeout(timer));
+    view.on('remove', () => clearTimeout(timer));
+
+    const names = [];
+    const pin = (at, className, name) => {
+      new lib.Marker({ element: el('div', `pin ${className}`, name), anchor: 'center' }).setLngLat([at[1], at[0]]).addTo(view);
+      names.push({ at, name, width: name.offsetWidth, height: name.offsetHeight });
+    };
+    const seen = [];
+    for (const { ride } of lines) {
+      for (const stop of ride ? [ride.from, ride.to] : []) {
+        if (seen.some((at) => metres(at, stop.at) < SAME_PLACE)) continue;
+        seen.push(stop.at);
+        pin(stop.at, stop.step_free ? 'free' : 'stairs', el('span', 'pin-name', stop.name, el('span', '', ride.bus ? 'Bus stop' : stop.step_free ? 'Step-free' : 'Stairs')));
+      }
+    }
+    if (map.from) pin(map.from, 'end', el('span', 'pin-name', 'Start'));
+    if (map.to) pin(map.to, 'end', el('span', 'pin-name', 'End'));
+    const tidy = () => {
+      const size = { width: area.clientWidth, height: area.clientHeight };
+      const spots = names.map(({ at, width, height }) => ({ ...view.project([at[1], at[0]]), width, height }));
+      placeNames(spots, size).forEach((side, i) => { names[i].name.dataset.side = side ?? 'none'; });
+    };
+    view.on('move', tidy);
+    view.on('resize', tidy);
+    tidy();
+  }
+
+  return { show, close: () => box.open && box.close() };
+}
