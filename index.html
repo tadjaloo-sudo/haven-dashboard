@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Only this site's own files may load, and only Supabase may be asked for data. No third-party anything. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#111111">
+  <title>Haven today</title>
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta name="apple-mobile-web-app-title" content="Haven">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <noscript><p class="wrap">This page needs JavaScript.</p></noscript>
+
+  <main id="signin" class="wrap" hidden>
+    <h1>Haven</h1>
+    <form id="email-form">
+      <label for="email">Your email address</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <button>Send me a code</button>
+    </form>
+    <form id="code-form" hidden>
+      <label for="code">The code from the email</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+      <button>Sign in</button>
+      <button type="button" id="other-email" class="quiet">Use another address</button>
+    </form>
+    <p id="signin-message" role="status"></p>
+  </main>
+
+  <div id="today" hidden>
+    <header id="sign">
+      <div class="wrap">
+        <p id="where"></p>
+        <h1 id="big">Loading…</h1>
+        <p id="small"></p>
+        <p id="way"></p>
+      </div>
+    </header>
+    <main class="wrap">
+      <p id="problem" role="alert" hidden></p>
+      <nav aria-label="Day">
+        <button data-show="0" aria-pressed="true">Today</button>
+        <button data-show="1" aria-pressed="false">Tomorrow</button>
+        <button data-show="week" aria-pressed="false">Week</button>
+        <button data-show="month" aria-pressed="false">Month</button>
+      </nav>
+      <h2 id="date"></h2>
+      <p id="all-day"></p>
+      <section id="conflicts" aria-label="Conflicts"></section>
+      <ol id="line"></ol>
+      <div id="range" hidden></div>
+      <section id="email-section" hidden><h2>From your email</h2><ul id="email-lines"></ul><p id="email-note" class="note"></p></section>
+      <section id="coming" hidden><h2>Coming up</h2><div id="coming-list"></div></section>
+      <section id="briefing" hidden><h2>This morning's briefing</h2><p id="overview"></p><ul id="priorities"></ul><div id="prepare"><h3>To prepare</h3><ul id="preparation"></ul></div></section>
+      <footer>
+        <p id="updated" role="status"></p>
+        <button id="refresh">Refresh</button>
+        <button id="sign-out" class="quiet">Sign out</button>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,101 @@
+/* Haven today. A day drawn like a subway line; no fonts or pictures from elsewhere. */
+:root { color-scheme: light dark; --bg: light-dark(#fff, #161616); --ink: light-dark(#111, #f4f4f4); --soft: light-dark(#5a5a5a, #b0b0b0); --rule: light-dark(#d9d9d9, #3a3a3a); --free: light-dark(#00733c, #3ccf83); --stairs: light-dark(#b34700, #ff9a52); --line: light-dark(#111, #8a8a8a); --notice: #fccc0a; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; overflow-x: clip; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 20px; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h2 { font-size: 22px; line-height: 1.2; margin: 32px 0 10px; }
+h3 { font-size: 16px; margin: 16px 0 4px; }
+
+/* The sign: black, with the white stripe of a station sign */
+#sign { background: #111; color: #fff; padding: 10px 0 26px; }
+#sign .wrap::before { content: ""; display: block; height: 3px; background: #fff; margin-bottom: 20px; }
+#where { font-size: 19px; font-weight: 700; }
+#big { font-size: clamp(38px, 11vw, 60px); line-height: 1.05; letter-spacing: -0.02em; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+#small { font-size: 17px; color: #d6d6d6; }
+#way { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 4px; font-weight: 700; font-size: 15px; background: #555; color: #fff; }
+.badge.step_free { background: #00733c; }
+.badge.stairs { background: #b34700; }
+
+nav { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start; gap: 8px; margin-top: 20px; }
+@media (max-width: 480px) { nav { justify-content: stretch; gap: 6px; } nav button { padding: 8px 4px; font-size: 15px; } }
+button { font: inherit; font-weight: 700; min-height: 44px; padding: 8px 18px; border: 2px solid var(--ink); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
+button[aria-pressed="true"], form button:not(.quiet), #refresh { background: var(--ink); color: var(--bg); }
+button.quiet { border-color: transparent; color: var(--soft); font-weight: 400; text-decoration: underline; }
+button:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid #0a84ff; outline-offset: 2px; }
+#date { margin-top: 22px; }
+#all-day { color: var(--soft); }
+
+#conflicts p, #problem { background: var(--notice); color: #111; padding: 12px 14px; margin-top: 12px; border-radius: 4px; }
+#conflicts strong { display: block; }
+
+/* The line. The piece above a stop is the way to it. */
+#line { list-style: none; margin-top: 18px; }
+#line > li { position: relative; padding: 0 0 26px 40px; }
+#line > li::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 8px; background: var(--rule); }
+#line > li:last-child::before { bottom: auto; height: 100%; }
+#line > li:last-child:not(.way)::before { height: 14px; }
+#line > li.way::before { background: var(--line); }
+#line > li.way.step_free::before { background: var(--free); }
+#line > li.way.stairs::before { background: var(--stairs); }
+#line > li.way.walk::before { background: repeating-linear-gradient(var(--line) 0 8px, transparent 8px 14px); }
+#line > li.stop::after { content: ""; position: absolute; left: 2px; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 5px solid var(--line); }
+#line > li.stop.now::after { background: var(--notice); }
+#line > li.past { opacity: 0.65; }
+.time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.title { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.place, .note, #updated { color: var(--soft); }
+.here { font-weight: 700; }
+summary { cursor: pointer; padding: 6px 0; min-height: 44px; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; }
+summary .leave { font-weight: 700; }
+summary::after { content: "Show " attr(data-routes); text-decoration: underline; color: var(--soft); }
+details[open] summary::after { content: "Hide " attr(data-routes); }
+summary::-webkit-details-marker { display: none; }
+.kind { font-weight: 700; }
+.kind.step_free, .part.step_free h3 { color: var(--free); }
+.kind.stairs, .part.stairs h3 { color: var(--stairs); }
+.badge.warn { background: var(--notice); color: #111; }
+.part { padding: 0 0 12px; }
+.part h3 { margin-top: 4px; }
+.part p + p { margin-top: 4px; }
+
+/* Week and month */
+.day { padding: 12px 0 14px; border-top: 1px solid var(--rule); }
+.day h3 { margin: 0 0 6px; }
+.row { display: grid; grid-template-columns: 10.5em minmax(0, 1fr); gap: 0 12px; padding: 3px 0; }
+.row .when { font-variant-numeric: tabular-nums; }
+.row .place { display: block; }
+.free { color: var(--soft); }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 22px; }
+.head { text-align: center; font-size: 14px; color: var(--soft); }
+.cell { min-height: 56px; padding: 6px 0; border: 2px solid var(--rule); font-weight: 400; display: flex; flex-direction: column; align-items: center; justify-content: space-between; line-height: 1.2; }
+.cell.today { border-color: var(--ink); font-weight: 700; }
+.cell.past { color: var(--soft); }
+.cell[aria-pressed="true"] { border-color: var(--ink); }
+.dots { font-size: 9px; letter-spacing: 1px; min-height: 12px; color: var(--free); }
+.cell[aria-pressed="true"] .dots { color: inherit; }
+@media (max-width: 480px) { .row { grid-template-columns: 1fr; padding: 5px 0; } .row .when { font-size: 15px; } }
+
+.ahead { padding: 12px 0 8px; border-top: 1px solid var(--rule); }
+.ahead h3 { margin: 0; }
+.ahead ul { margin-top: 8px; }
+
+section ul { padding-left: 20px; }
+#overview { margin-bottom: 10px; }
+section li { margin-bottom: 6px; }
+.note { font-size: 14px; margin-top: 8px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 36px 0 40px; border-top: 1px solid var(--rule); padding-top: 16px; }
+#updated { flex: 1 1 100%; }
+
+#signin { padding-top: 56px; max-width: 420px; }
+#signin h1 { font-size: 44px; margin-bottom: 24px; }
+form { display: grid; gap: 10px; }
+label { font-weight: 700; }
+input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink); width: 100%; }
+#code { letter-spacing: 0.3em; }
+#signin-message { margin-top: 16px; }

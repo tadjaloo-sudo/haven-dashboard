@@ -1,0 +1,56 @@
+// What the dashboard says at a given moment. Pure functions, tested in Node.
+
+const MINUTE = 60_000;
+
+export function clock(ms, { time_zone, time_format }) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: time_zone, hour: 'numeric', minute: '2-digit', hourCycle: time_format === '24h' ? 'h23' : 'h12' }).format(ms);
+}
+
+// 95 minutes -> "1 hr 35 min"
+export function span(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h && `${h} hr`, (m || !h) && `${m} min`].filter(Boolean).join(' ');
+}
+
+// past, now or later
+export const stateOf = (event, now) => (event.end_ms <= now ? 'past' : event.start_ms <= now ? 'now' : 'later');
+
+// The sign at the top: the next thing to do.
+// -> { kind: 'leave' | 'late' | 'start' | 'done' | 'empty', title, big, small, event }
+export function nextUp(day, now, view) {
+  if (day.events.length === 0) return { kind: 'empty', title: 'Nothing scheduled', big: 'A free day', small: '', event: null };
+  const event = day.events.find((e) => e.start_ms > now);
+  if (!event) {
+    const current = day.events.find((e) => stateOf(e, now) === 'now');
+    return current
+      ? { kind: 'done', title: current.title, big: `Until ${clock(current.end_ms, view)}`, small: 'The last event of the day', event: current }
+      : { kind: 'done', title: 'All done for today', big: 'Nothing more', small: '', event: null };
+  }
+  const toStart = Math.ceil((event.start_ms - now) / MINUTE);
+  if (!event.leave) return { kind: 'start', title: event.title, big: `In ${span(toStart)}`, small: `Starts at ${event.start}`, event };
+  const toLeave = Math.ceil((event.leave.at_ms - now) / MINUTE);
+  const at = clock(event.leave.at_ms, view);
+  if (toLeave > 0) return { kind: 'leave', title: event.title, big: `Leave in ${span(toLeave)}`, small: `Leave by ${at} to be there at ${event.start}`, event };
+  // Not a judgement: the person may be on the way already.
+  return { kind: 'late', title: event.title, big: toLeave === 0 ? 'Leave now' : `Leave time was ${at}`, small: `Starts at ${event.start}. The trip takes about ${span(event.leave.minutes)}.`, event };
+}
+
+// The months the five weeks touch: "December 2026 and January 2027"
+export function monthTitle(days) {
+  const names = [...new Set(days.map((d) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`))))];
+  return names.join(' and ');
+}
+
+// How the way to an event is drawn, always with its words.
+export function wayOf(event) {
+  if (!event.leave) return { kind: 'none', label: null };
+  const words = event.leave.step_free === true ? 'Step-free' : event.leave.step_free === false ? 'NOT step-free' : event.routes[0]?.kind === 'walk' ? 'Walk' : 'Your saved trip';
+  const kind = event.leave.step_free === true ? 'step_free' : event.leave.step_free === false ? 'stairs' : 'walk';
+  return { kind, label: `${words}, about ${span(event.leave.minutes)}` };
+}
+
+const PARTS = { today: 'Today', tomorrow: 'Tomorrow', briefing: "This morning's briefing" };
+export const problemText = (names) => (names.length ? `${names.map((n) => PARTS[n] ?? n).join(' and ')} could not be read. Try again in a minute.` : null);
+
+// Older than this, the page says so instead of looking current.
+export const isOld = (madeAt, now) => now - madeAt > 15 * MINUTE;

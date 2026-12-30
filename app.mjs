@@ -1,0 +1,235 @@
+// Puts the day on the page. Text is always set as text, never as HTML, because
+// event titles and emails are written by other people.
+
+import { CONFIG } from './config.mjs';
+import { clock, isOld, monthTitle, nextUp, problemText, stateOf, wayOf } from './logic.mjs';
+import { SignInError, createSession } from './session.mjs';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, ...children) => {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  e.append(...children.filter((c) => c !== null && c !== undefined && c !== ''));
+  return e;
+};
+const ELEVATOR = 'Check: an elevator is out or planned out';
+const tabs = [...document.querySelectorAll('nav button')];
+const session = CONFIG && createSession(CONFIG);
+let view = null, range = null, rangeProblem = false, shown = 0, picked = null, demoStart = null;
+// The made-up day has its own clock, which starts when the page is opened.
+const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
+
+function stop(event) {
+  const state = shown === 0 ? stateOf(event, now()) : 'later';
+  const place = event.online ? 'Online' : event.place;
+  return el('li', `stop ${state}`,
+    el('p', 'time', `${event.start} to ${event.end}`),
+    el('p', 'title', event.title),
+    place && el('p', 'place', place),
+    state === 'now' && shown === 0 ? el('p', 'here', 'Now') : null);
+}
+
+function wayTo(event, open) {
+  if (event.routes.length === 0 && !event.leave) return null;
+  const way = wayOf(event);
+  const past = shown === 0 && event.start_ms <= now();
+  const summary = el('summary', '',
+    el('span', 'leave', event.leave ? `Leave by ${clock(event.leave.at_ms, view)}` : 'No leave time'),
+    way.label && el('span', `kind ${way.kind}`, way.label),
+    event.elevator_out && !past ? el('span', 'badge warn', ELEVATOR) : null);
+  const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;
+  summary.dataset.routes = routes > 1 ? `${routes} routes` : event.leave ? 'route' : 'why';
+  const details = el('details', '', summary, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)))));
+  details.dataset.id = event.id;
+  details.open = open.has(event.id);
+  return el('li', `way ${way.kind}${past ? ' past' : ''}`, details);
+}
+
+// One day of the week or month: only what is planned, no routes.
+function dayList(day, label) {
+  return el('section', 'day',
+    el('h3', '', label ?? `${day.weekday} ${day.date_text}`),
+    ...day.all_day.map((title) => el('p', 'row', el('span', 'when', 'All day'), el('span', 'what', title))),
+    ...day.events.map((e) => el('p', 'row', el('span', 'when', e.when), el('span', 'what', el('strong', '', e.title), (e.online || e.place) && el('span', 'place', e.online ? 'Online' : e.place)))),
+    day.all_day.length + day.events.length === 0 ? el('p', 'free', 'Nothing scheduled') : null);
+}
+
+const nameOf = (day) => {
+  const i = range.days.findIndex((d) => d.date === range.today);
+  const n = range.days.indexOf(day) - i;
+  return `${n === 0 ? 'Today, ' : n === 1 ? 'Tomorrow, ' : ''}${day.weekday} ${day.date_text}`;
+};
+
+function month() {
+  const day = range.days.find((d) => d.date === picked) ?? range.days.find((d) => d.date === range.today);
+  const cells = range.days.map((d) => {
+    const many = d.all_day.length + d.events.length;
+    const date = Number(d.date.slice(8));
+    const b = el('button', `cell${d.date < range.today ? ' past' : ''}${d.date === range.today ? ' today' : ''}`, el('span', 'number', String(date)), el('span', 'dots', '\u25CF'.repeat(Math.min(many, 3)) + (many > 3 ? '+' : '')));
+    b.setAttribute('aria-label', `${nameOf(d)}: ${many === 0 ? 'nothing scheduled' : many === 1 ? '1 event' : `${many} events`}`);
+    b.setAttribute('aria-pressed', String(d === day));
+    b.dataset.date = d.date;
+    b.addEventListener('click', () => { picked = d.date; draw(); });
+    return b;
+  });
+  return [el('h2', '', monthTitle(range.days)), el('div', 'grid', ...range.days.slice(0, 7).map((d) => { const h = el('span', 'head', d.weekday.slice(0, 3)); h.setAttribute('aria-hidden', 'true'); return h; }), ...cells), dayList(day, nameOf(day))];
+}
+
+function drawRange() {
+  const focused = document.activeElement?.dataset?.date;
+  if (rangeProblem || !range) $('range').replaceChildren(el('p', 'free', rangeProblem ? 'The calendar could not be read. Try again in a minute.' : 'Loading…'));
+  else if (shown === 'month') $('range').replaceChildren(...month());
+  else {
+    const i = range.days.findIndex((d) => d.date === range.today);
+    $('range').replaceChildren(el('h2', '', 'The next 7 days'), ...range.days.slice(i, i + 7).map((d) => dayList(d, nameOf(d))));
+  }
+  if (focused) document.querySelector(`[data-date="${CSS.escape(focused)}"]`)?.focus();
+}
+
+async function loadRange() {
+  rangeProblem = false;
+  try {
+    range = CONFIG ? await ask('?view=range') : view.range;
+  } catch {
+    range = null;
+    rangeProblem = true;
+  }
+  if (view && !$('today').hidden) draw();
+}
+
+function draw() {
+  const wide = typeof shown === 'string';
+  const day = wide ? null : view.days[shown];
+  const today = view.days[0];
+  const sign = today ? nextUp(today, now(), view) : { title: 'Today', big: 'Not available', small: '', event: null };
+  $('where').textContent = sign.title;
+  $('big').textContent = sign.big;
+  $('small').textContent = sign.small;
+  const way = sign.event && sign.kind !== 'done' ? wayOf(sign.event) : { label: null };
+  $('way').replaceChildren(...(way.label ? [el('span', `badge ${way.kind}`, way.label), sign.event.elevator_out && el('span', 'badge warn', ELEVATOR)].filter(Boolean) : []));
+
+  const problem = problemText(view.problems);
+  $('problem').hidden = !problem;
+  $('problem').textContent = problem ?? '';
+  tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === String(shown))));
+  $('range').hidden = !wide;
+  ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = wide; });
+  if (wide) drawRange();
+
+  const open = new Set([...document.querySelectorAll('#line details[open]')].map((d) => d.dataset.id));
+  const focused = document.activeElement?.closest?.('details')?.dataset.id;
+  $('date').textContent = day ? `${day.weekday} ${day.date_text}` : '';
+  $('all-day').textContent = day?.all_day.length ? `All day: ${day.all_day.join(', ')}` : '';
+  $('conflicts').replaceChildren(...(day?.conflicts ?? []).map((c) => el('p', '', el('strong', '', 'Tight spot'), c)));
+  $('line').replaceChildren(...(day?.events ?? []).flatMap((e) => [wayTo(e, open), stop(e)].filter(Boolean)));
+  if (day && day.events.length === 0) $('line').append(el('li', 'stop', el('p', 'title', 'Nothing scheduled')));
+  if (focused) document.querySelector(`details[data-id="${CSS.escape(focused)}"] summary`)?.focus();
+
+  $('email-section').hidden = shown !== 0 || view.email.lines.length === 0;
+  $('email-lines').replaceChildren(...view.email.lines.map((l) => el('li', '', l)));
+  $('email-note').textContent = view.email.note ?? '';
+  const coming = view.briefing?.coming_up ?? [];
+  $('coming').hidden = coming.length === 0;
+  $('coming-list').replaceChildren(...coming.map((c) => el('div', 'ahead',
+    el('h3', '', `${c.in_days}: ${c.title}`),
+    el('p', 'place', c.place ? `${c.when}, ${c.place}` : c.when),
+    el('ul', '', ...c.steps.map((s) => el('li', '', `${s.step} `, el('strong', '', s.by)))))));
+  $('briefing').hidden = shown !== 0 || !view.briefing;
+  if (view.briefing) {
+    $('overview').textContent = view.briefing.overview;
+    $('priorities').replaceChildren(...view.briefing.priorities.map((p) => el('li', '', el('strong', '', p.title), document.createElement('br'), p.reason)));
+    $('prepare').hidden = view.briefing.preparation.length === 0;
+    $('preparation').replaceChildren(...view.briefing.preparation.map((x) => el('li', '', x)));
+  }
+  $('updated').textContent = `${view.demo ? 'A made-up day, to show the design. ' : ''}Updated at ${clock(view.made_at_ms, view)}.${isOld(view.made_at_ms, now()) ? ' That is a while ago: tap Refresh.' : ''}`;
+}
+
+function show(which) {
+  $('signin').hidden = which !== 'signin';
+  $('today').hidden = which !== 'today';
+}
+
+// -> the answer, or null if the person has to sign in
+async function ask(query = '') {
+  const token = await session.token();
+  const r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, { headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key }, cache: 'no-store' });
+  if (!token || r.status === 401) { show('signin'); return null; }
+  if (!r.ok) throw new Error('not read');
+  return r.json();
+}
+
+async function load() {
+  $('refresh').disabled = true;
+  try {
+    if (!CONFIG) {
+      view = await (await fetch('demo.json')).json();
+      demoStart = Date.now();
+    } else {
+      const answer = await ask();
+      if (!answer) return;
+      view = answer;
+    }
+    // Read again when the week or month is opened, or now if it is open.
+    range = null;
+    if (typeof shown === 'string') loadRange();
+    show('today');
+    draw();
+  } catch {
+    show('today');
+    // What was there stays, with its own time next to it.
+    if (view) draw();
+    else $('big').textContent = 'Not available';
+    $('problem').hidden = false;
+    $('problem').textContent = 'Haven could not be reached. Try again in a minute.';
+  } finally {
+    $('refresh').disabled = false;
+  }
+}
+
+tabs.forEach((b) => b.addEventListener('click', () => {
+  shown = /^\d$/.test(b.dataset.show) ? Number(b.dataset.show) : b.dataset.show;
+  picked = null;
+  if (!view) return;
+  draw();
+  if (typeof shown === 'string' && !range) loadRange();
+}));
+$('refresh').addEventListener('click', load);
+$('sign-out').hidden = !CONFIG;
+$('sign-out').addEventListener('click', async () => { view = null; range = null; ['line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+
+async function submit(form, work) {
+  const button = form.querySelector('button');
+  button.disabled = true;
+  $('signin-message').textContent = '';
+  try {
+    await work();
+  } catch (error) {
+    $('signin-message').textContent = error instanceof SignInError ? error.message : 'Haven could not be reached. Try again in a minute.';
+  } finally {
+    button.disabled = false;
+  }
+}
+const step = (codeSent) => { $('email-form').hidden = codeSent; $('code-form').hidden = !codeSent; $(codeSent ? 'code' : 'email').focus(); };
+$('email-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  submit(e.target, async () => {
+    await session.sendCode($('email').value.trim());
+    step(true);
+    $('signin-message').textContent = 'If that address belongs to Haven, a code is on its way.';
+  });
+});
+$('code-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  submit(e.target, async () => {
+    await session.useCode($('email').value.trim(), $('code').value.trim());
+    $('code').value = '';
+    step(false);
+    await load();
+  });
+});
+$('other-email').addEventListener('click', () => step(false));
+
+// Once a minute the countdown moves on; coming back to the page reads it fresh.
+setInterval(() => { if (view && !$('today').hidden) draw(); }, 15_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) load(); });
+if (CONFIG && !session.signedIn()) show('signin'); else load();
