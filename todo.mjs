@@ -83,10 +83,10 @@ export function createTodo({ $, el, save, changed }) {
 
   return {
     // The whole list
-    draw(todo) {
+    draw(todo, visible) {
       $('todo-problem').hidden = !problem && Boolean(todo);
       $('todo-problem').textContent = problem ?? (todo ? '' : 'The To do list could not be read. Try again in a minute.');
-      $('undo').hidden = !last || !todo;
+      $('undo').hidden = !last || !todo || !visible;
       const focused = document.activeElement?.dataset?.tick;
       const things = todo ? [...todo.items, ...todo.orders.filter((o) => o.signature)] : [];
       const open = todo?.items.filter((i) => !i.done) ?? [], toSign = todo?.orders.filter((o) => !o.done && o.signature) ?? [], done = things.filter((x) => x.done);
@@ -103,7 +103,8 @@ export function createTodo({ $, el, save, changed }) {
     // Nothing to do here (D64): packages that just arrive
     drawInfo(todo, appointments) {
       const orders = todo?.orders.filter((o) => !o.signature && !o.done) ?? [];
-      $('info-list').replaceChildren(...(orders.length ? [el('h2', '', 'Packages'), el('p', 'place', 'Nothing to do. They go away by themselves once they arrive.'), ...orders.map(order)] : appointments ? [] : [el('p', 'title', 'Nothing new')]));
+      const notices = todo?.notices?.filter((n) => !n.done) ?? [];
+      $('info-list').replaceChildren(...(notices.length ? [el('h2', '', 'Notices'), ...notices.map((n) => el('div', 'package', el('p', 'title', n.title), n.when && el('p', 'due', n.when), from(n), el('div', 'actions', gotIt(n), openEmail(n))))] : []), ...(orders.length ? [el('h2', '', 'Packages'), el('p', 'place', 'Nothing to do. They go away by themselves once they arrive.'), ...orders.map(order)] : appointments || notices.length ? [] : [el('p', 'title', 'Nothing new')]));
     },
     // The short list under today's schedule
     drawSoon(todo) {

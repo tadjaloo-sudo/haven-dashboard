@@ -137,7 +137,7 @@ function draw() {
   $('todo').hidden = shown !== 'todo';
   $('info').hidden = shown !== 'info';
   todo.drawInfo(view.todo, view.email.lines.length);
-  todo.draw(view.todo);
+  todo.draw(view.todo, shown === 'todo' || shown === 'info');
   $('soon').hidden = shown !== 0 || !view.todo;
   if (view.todo) todo.drawSoon(view.todo);
 

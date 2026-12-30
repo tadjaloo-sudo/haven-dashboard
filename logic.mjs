@@ -29,7 +29,8 @@ export function headsUp(tomorrow, todo) {
   const events = tomorrow.events.filter((e) => !e.covered);
   const [first, ...rest] = events;
   const leave = first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. Leave by ${first.leave_text}` : '';
-  const due = [...(todo?.orders ?? []), ...(todo?.items ?? [])].filter((x) => !x.done && / tomorrow$/.test(x.due ?? x.when ?? '')).map((x) => (x.when ? `${x.title}: arrives tomorrow${x.signature ? ', someone must sign for it' : ''}` : `${x.title}: due tomorrow`));
+  const due = [...(todo?.orders ?? []), ...(todo?.items ?? [])].filter((x) => !x.done && / tomorrow$/.test(x.due ?? x.when ?? '')).map((x) => (x.when ? `${x.title}: arrives tomorrow${x.signature ? ', someone must sign for it' : ''}` : `${x.title}: due tomorrow`))
+    .concat((todo?.notices ?? []).filter((n) => !n.done && n.when === 'Tomorrow').map((n) => `${n.from}: ${n.title}`));
   return {
     first: first ? `${first.start}: ${first.title}${leave}` : 'Nothing scheduled',
     more: [tomorrow.all_day.length ? `All day: ${tomorrow.all_day.join(', ')}` : '', rest.length ? `Then ${rest.map((e) => `${e.title} (${e.start})`).join(', ')}` : ''].filter(Boolean).join('. '),
