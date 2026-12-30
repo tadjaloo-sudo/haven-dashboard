@@ -50,7 +50,7 @@ function stop(event) {
   const state = shown === 0 ? stateOf(event, now()) : 'later';
   const place = event.online ? 'Online' : event.place;
   return el('li', `stop ${state}`,
-    el('p', 'time', `${event.start} to ${event.end}`),
+    el('p', 'time', event.home ? `About ${event.start}` : `${event.start} to ${event.end}`),
     el('p', 'title', event.title),
     place && el('p', 'place', place),
     event.airport && el('p', 'here', `${event.airport.text[0].toUpperCase()}${event.airport.text.slice(1)}`),
@@ -69,7 +69,7 @@ function wayTo(event, open) {
   const way = wayOf(event);
   const past = shown === 0 && event.start_ms <= now();
   const summary = el('summary', '',
-    el('span', 'leave', event.leave ? `Leave by ${clock(event.leave.at_ms, view)}` : 'No leave time'),
+    el('span', 'leave', event.leave ? `Leave ${event.home ? 'at about' : 'by'} ${clock(event.leave.at_ms, view)}` : 'No leave time'),
     way.label && el('span', `kind ${way.kind}`, way.label),
     event.elevator_out && !past ? el('span', 'badge warn', ELEVATOR) : null);
   const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;
@@ -84,7 +84,7 @@ function wayTo(event, open) {
     const b = el('button', 'show-map', 'Show map');
     b.type = 'button';
     b.setAttribute('aria-label', `Show map: ${p.label ?? 'route'}, to ${event.title}`);
-    b.addEventListener('click', () => routeMap.show(p.map, { title: event.title, from: event.from ?? 'home', to: event.place ? event.place.split(',')[0] : event.title }));
+    b.addEventListener('click', () => routeMap.show(p.map, { title: event.home ? 'Way home' : event.title, from: event.from ?? 'home', to: event.home ? 'home' : event.place ? event.place.split(',')[0] : event.title }));
     return b;
   };
   const details = el('details', '', summary, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)), mapButton(p))));
