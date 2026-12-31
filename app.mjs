@@ -4,6 +4,7 @@
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
 import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, plusDays, problemText, step as stepBy, stateOf, todoSign, wayOf } from './logic.mjs';
+import { createLock } from './lock.mjs';
 import { createMoney } from './money.mjs';
 import { createNotMine } from './not-mine.mjs';
 import { createNudges } from './nudges.mjs';
@@ -34,15 +35,23 @@ const routeMap = createRouteMap({
   // A square without streets, such as the harbour, has no file.
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
-const money = createMoney({ $, el, account: () => session?.email() ?? null, load: loadMoney, saved: () => (CONFIG ? offline.money() : null), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
+const lock = createLock({ pretend: !CONFIG, personId: () => session?.id() ?? null, ask: (change) => askHaven('', change), refresh: async () => { try { if (await askHaven('?view=money')) lock.gone(); } catch (error) { if (error.status !== 423) throw error; } } });
+const money = createMoney({ $, el, lock, isOpen: () => shown === 'money', account: () => session?.email() ?? null, load: loadMoney, saved: () => (CONFIG && !lock.isOn() ? offline.money() : null), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
 async function loadMoney() {
   if (!CONFIG) return view.money;
+  if (lock.isOn()) offline.dropMoney(false);
   try {
     const answer = await askHaven('?view=money');
-    if (answer) offline.keepMoney(answer);
+    if (answer) {
+      lock.gone();
+      const copy = lock.isOn() ? await lock.seal(answer) : answer;
+      if (copy) offline.keepMoney(copy); else offline.dropMoney();
+    }
     return answer;
   } catch (error) {
-    const saved = error.message === 'offline' && offline.money();
+    // A readable copy from before the lock goes away.
+    if (error.status === 423) { offline.dropMoney(false); return null; }
+    const saved = error.message === 'offline' && (lock.isOn() ? await lock.unseal(offline.sealedMoney()) : offline.money());
     if (!saved) throw error;
     return saved;
   }
@@ -82,7 +91,7 @@ function pretendNotMine({ not_mine: about, mine_again: key }) {
   view.asks = view.asks.filter((a) => a.email !== email);
   view.not_mine = [...(view.not_mine ?? []), { key: about.name.toLowerCase(), name: about.name }];
 }
-const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
+const nudges = createNudges({ $, pretend: !CONFIG, shows: () => shown === 'todo' && net !== 'off', key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
     const answer = await askHaven('', { id: thing.id, move_to: day, undo, time, ...(undo && { minutes: thing.minutes }) });
@@ -288,7 +297,6 @@ function draw() {
   asks.draw(view.asks, shown === 'todo');
   nudges.draw();
   notMine.draw(view.not_mine, shown === 'todo' || shown === 'info');
-  if (shown !== 'todo' || net === 'off') $('nudges').hidden = true;
   const waiting = waitingAsks(view.asks);
   $('ask-hint').hidden = shown !== 0 || waiting.length === 0;
   $('ask-hint-text').textContent = waiting.length === 1 ? `Haven asks: add ${waiting[0].title} to your calendar?` : `Haven has ${waiting.length} questions about your calendar.`;
@@ -338,7 +346,7 @@ async function askHaven(query = '', change = null) {
   try {
     const token = await session.token();
     r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
-      headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
+      headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(lock.token() && { 'x-haven-money': lock.token() }), ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
       signal: AbortSignal.timeout(change?.check_email ? CHECK_MS : change ? POST_MS : GET_MS),
       ...(change && { method: 'POST', body: JSON.stringify(change) }),
     });
@@ -346,6 +354,7 @@ async function askHaven(query = '', change = null) {
     throw new Error('offline');
   }
   if (!r || r.status === 401) { offline.clear(); show('signin'); return null; }
+  if (r.status === 423) lock.met(await r.json().catch(() => null));
   if (!r.ok) throw Object.assign(new Error('not read'), { status: r.status });
   return r.json().catch(() => { throw new Error('offline'); });
 }
@@ -475,7 +484,7 @@ $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); lock.forget(); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
@@ -510,6 +519,10 @@ $('code-form').addEventListener('submit', (e) => {
 $('other-email').addEventListener('click', () => step(false));
 
 // The countdown moves on by itself; coming back after a while is like opening the page again.
+const lockCheck = () => { if (lock.check(document.hidden)) money.lock(); };
+for (const kind of ['pointerdown', 'keydown', 'input', 'scroll']) addEventListener(kind, () => lock.touched(), { passive: true });
+document.addEventListener('visibilitychange', lockCheck);
+setInterval(lockCheck, 5_000);
 setInterval(() => { if (!view || $('today').hidden) return; if (net === 'off' && !document.hidden && Date.now() - tried > AGAIN_MS) load(); else draw(); }, 15_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; at = null; left = null; opened = false; load(); } else if (!document.hidden && CONFIG && view && net === 'off') load(); });
 addEventListener('online', () => { if (CONFIG && view && session.signedIn()) load(); });

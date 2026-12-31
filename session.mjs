@@ -29,6 +29,8 @@ export function createSession({ url, key }, { fetch = globalThis.fetch.bind(glob
         return JSON.parse(atob(part)).email || null;
       } catch { return null; }
     },
+    // A number, not a name: the passkey for Money goes by it (D85).
+    id() { try { return JSON.parse(atob(access.token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))).sub || null; } catch { return null; } },
     // The same answer whether or not the address is known.
     async sendCode(email) {
       const r = await post('otp', { email, create_user: false });

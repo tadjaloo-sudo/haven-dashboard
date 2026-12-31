@@ -57,8 +57,8 @@ export function budgetSigns(data) {
 // load(): asks Haven -> the answer of moneyView(). save(change): keeps a budget or a type, or throws.
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
-export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null }) {
-  let data = null, problem = false, busy = false, month = null, editing = null, planning = null, sharing = null, said = '';
+export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, lock = null, isOpen = () => true }) {
+  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null;
   const opened = new Set();
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -305,7 +305,45 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     button('', 'Yes, still the same', () => { const { key: k, ...same } = share; keepShare({ ...same, total: whole, from: day }); }),
     button('', 'No, change it', () => { startShare(share.name); sharing.total = plainAmount(whole); sharing.from = day; draw(); $('share-cents').focus(); }));
 
+  // The lock (D85). locking: null, 'made' once the key is there but not tried, 'code' while the backup code is typed
+  async function attempt(work, failed) {
+    if (trying) return;
+    trying = 'One moment…';
+    lockSaid = '';
+    draw();
+    try { await reading; await work(); trying = ''; } catch (error) {
+      trying = '';
+      if (locking === 'made' && !lock.canTry()) locking = null;
+      lockSaid = error.message === 'offline' ? 'That needs internet.' : failed;
+    }
+    draw();
+    changed();
+  }
+  const unlock = () => attempt(async () => { said = await lock.unlock() === 'saved' ? 'Offline: this is what Haven saved on this device.' : ''; await read(); }, 'Money is still locked. Try again.');
+  function backupForm() {
+    const input = el('input'), label = el('label', '', 'Your backup code');
+    Object.assign(input, { id: 'backup-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false });
+    label.htmlFor = input.id;
+    const form = el('form', 'budget-form', label, input, el('p', 'place', 'This turns the lock off. Then you can set up Face ID again.'), el('div', 'actions', el('button', '', 'Turn the lock off'), button('quiet', 'Cancel', () => { locking = null; lockSaid = ''; draw(); })));
+    form.addEventListener('submit', (e) => { e.preventDefault(); const text = input.value; attempt(async () => { await lock.useBackup(text); locking = null; said = 'The lock is off.'; await read(); }, 'That code did not work. Check it and try again.'); });
+    return form;
+  }
+  const status = (id, text) => { const p = el('p', 'place', text); p.setAttribute('role', 'status'); p.id = id; return p; };
+  const lockStatus = () => status('lock-said', trying || lockSaid);
+  function drawLocked() {
+    $('money-body').replaceChildren(...(backup ? codePart() : []), el('p', 'locked', 'Money is locked.'), lockStatus(), ...(locking === 'code' ? [backupForm()] : [el('div', 'actions', button('go', 'Unlock with Face ID', unlock), button('quiet', 'Use my backup code', () => { locking = 'code'; lockSaid = ''; draw(); $('backup-code').focus(); }))]));
+  }
+  const codePart = () => [el('h2', '', 'Your backup code'), el('p', 'backup', backup), el('p', '', 'Money is locked with Face ID now. This code turns the lock off if Face ID ever stops working. It is shown only once: keep it in the Passwords app or on paper, not in an email.'), el('div', 'actions', button('go', 'I have saved it', () => { backup = null; draw(); }))];
+  function lockPart() {
+    if (backup) return codePart();
+    if (!lock?.can()) return [];
+    if (lock.isOn()) return [el('h2', '', 'Lock'), el('p', 'place', 'Money locks after 5 minutes without a tap, or 1 minute after you leave Haven. Lost your backup code? Turn the lock off and on again for a new one.'), lockStatus(), el('div', 'actions', button('', 'Lock now', () => { lock.close(); api.lock(); }), button('quiet', 'Turn the lock off', () => attempt(async () => { await lock.turnOff(); lockSaid = 'The lock is off.'; await read(); }, 'The lock could not be turned off. Try again.')))];
+    if (locking === 'made') return [el('h2', '', 'Lock'), el('p', '', 'One more step: use Face ID once to check that it works. Money is locked only after that.'), lockStatus(), el('div', 'actions', button('go', 'Check Face ID', () => attempt(async () => { backup = await lock.turnOn(); locking = null; await read(); }, 'That did not work, so nothing is locked. Try again.')), button('quiet', 'Cancel', () => { locking = null; lockSaid = ''; draw(); }))];
+    return [el('h2', '', 'Lock'), el('p', 'place', 'Then Money opens only with Face ID, or your phone\'s passcode.'), lockStatus(), el('div', 'actions', button('', 'Lock Money with Face ID', () => attempt(async () => { await lock.setUp(); locking = 'made'; }, 'Face ID could not be set up. Nothing is locked.')))];
+  }
+
   function draw() {
+    if (lock?.isLocked()) { drawLocked(); return; }
     const shown = data && withShares(data);
     if (!data) { $('money-body').replaceChildren(el('p', 'free', problem ? 'The payments could not be read. Try again in a minute.' : 'Loading…')); return; }
     const months = monthsOf(shown);
@@ -317,16 +355,13 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     select.addEventListener('change', () => go(months.indexOf(select.value), 'money-month'));
     const arrow = (id, text, label, i) => { const b = button('arrow', text, () => go(i, id)); b.id = id; b.disabled = !months[i]; b.setAttribute('aria-label', label); return b; };
     const toPay = shown.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
-    const status = el('p', 'place', said);
-    status.setAttribute('role', 'status');
-    status.id = 'money-said';
     $('money-body').replaceChildren(
       el('div', 'stepper', arrow('money-back', '\u2039', 'Month before', at + 1), select, arrow('money-ahead', '\u203a', 'Month after', at - 1)),
       ...(m.current && !sharing ? shown.share_asks.map(shareAsk) : []),
       el('p', 'money-total', dollars(m.total)),
       el('p', 'place', m.current ? 'Paid so far this month, by email' : 'Paid that month, by email'),
       ...(m.budget ? [bar(m.budget)] : []),
-      ...(m.current ? [el('div', 'actions', budgetBox())] : []), status,
+      ...(m.current ? [el('div', 'actions', budgetBox())] : []), status('money-said', said),
       ...m.groups.map((g) => group(`${m.month}${g.id}`, g.name, dollars(g.cents), g.items, g.budget)),
       ...(m.groups.length === 0 ? [el('p', 'free', 'Nothing found for this month')] : []),
       ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : []),
@@ -338,26 +373,41 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
         ...(shown.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...shown.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
         ...(shown.every_month.length ? [el('h2', '', 'Comes every month'), el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))] : []),
       ] : []),
-      el('p', 'note', data.note));
+      el('p', 'note', data.note), ...(m.current ? lockPart() : []));
+    // Next to what was tapped, far down the page
+    if (backup) document.querySelector('.backup').scrollIntoView({ block: 'center' });
   }
-  return {
+  // Asks Haven, and shows nothing that arrives after the page was locked.
+  const read = () => (reading ??= (async () => {
+    problem = false;
+    try { const next = await load(); if (!lock?.isLocked()) data = next ?? data; } catch { problem = true; }
+    if (lock?.isLocked()) data = null;
+    reading = null;
+  })());
+  const api = {
     draw,
+    lock() { const code = backup; this.forget(); backup = code; draw(); changed(); },
     signs: () => { const shown = data && withShares(data); return [...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
     // While a budget is being typed, nothing is read or drawn over it.
     // onlySaved: shows what this device has, without asking Haven
     async open(onlySaved = false) {
       if (editing || planning || sharing) return;
+      if (lock?.isLocked()) {
+        data = null;
+        draw();
+        // So that one tap is enough for Face ID
+        if (!onlySaved && isOpen() && lock.wantsChallenge()) { await read(); draw(); }
+        changed();
+        return;
+      }
       data ??= saved();
       draw();
       if (onlySaved) { changed(); return; }
-      if (busy) return;
-      busy = true;
-      problem = false;
-      try { data = await load() ?? data; } catch { problem = true; }
-      busy = false;
+      await read();
       if (!editing && !planning && !sharing) draw();
       changed();
     },
-    forget() { data = null; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
+    forget() { data = null; locking = null; backup = null; lockSaid = ''; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
   };
+  return api;
 }

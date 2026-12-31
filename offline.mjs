@@ -58,6 +58,9 @@ export function createOffline(storage = globalThis.localStorage) {
     mark(change) { const view = read('day'); if (view?.ok) write('day', withQueue(view, [change])); },
     keepMoney: (money) => write('money', money),
     money: () => { const m = read('money'); return m?.ok ? m : null; },
+    // While Money is locked only an unreadable copy is kept, or none (D85).
+    sealedMoney: () => { const m = read('money'); return m?.sealed ? m : null; },
+    dropMoney(all = true) { if (all || !read('money')?.sealed) try { storage.removeItem(KEYS.money); } catch { /* nothing was kept */ } },
     queue,
     // The last answer for one thing counts. -> false if it can't be kept
     add: (change) => write('queue', [...queue().filter((c) => c.id !== change.id), change]),

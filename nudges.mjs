@@ -22,7 +22,7 @@ const WORDS = {
 
 // ask(change): sends it to Haven -> the answer. key(): Haven's public key, or null while nudges are off.
 // anywhere(): whether the person has turned them on for any device; the tests go to all of them
-export function createNudges({ $, win = globalThis, ask, key, anywhere = () => false, pretend = false }) {
+export function createNudges({ $, win = globalThis, ask, key, anywhere = () => false, pretend = false, shows = () => true }) {
   let on = false, known = false, turnedOff = false, busy = false, problem = null, news = null;
   const state = () => (pretend ? 'can' : support(win));
   const worker = () => win.navigator.serviceWorker.register('sw.js');
@@ -32,7 +32,7 @@ export function createNudges({ $, win = globalThis, ask, key, anywhere = () => f
     const now = state();
     // Where it can be on in this browser, first find out whether it is.
     const other = !on && !turnedOff && (known || now !== 'can') && anywhere();
-    $('nudges').hidden = !key();
+    $('nudges').hidden = !key() || !shows();
     $('nudges-text').textContent = [problem ?? news, on ? WORDS.on : other ? (now === 'home' ? WORDS.onHome : WORDS.onOther) : null, on || (other && now === 'home') ? null : WORDS[now]].filter(Boolean).join(' ');
     $('nudges-button').hidden = now !== 'can';
     $('nudges-button').disabled = busy;

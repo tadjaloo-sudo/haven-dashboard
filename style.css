@@ -313,3 +313,6 @@ form.not-mine button:not(.go) { background: transparent; color: var(--ink); }
 .level::before { content: "\25CF\00a0"; color: var(--free); }
 .level.near::before { color: #d99a00; }
 .level.over::before { color: var(--stairs); }
+#money .backup { margin: 12px 0; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+#backup-code { width: 100%; }
+#money .locked { margin-top: 12px; }

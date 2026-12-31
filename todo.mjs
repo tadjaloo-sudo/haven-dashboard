@@ -12,7 +12,7 @@ export function readAmount(text, least = 100) {
 }
 
 const GROUPS = ['Overdue', 'Next 7 days', 'Later', 'No date'];
-const STEPS = ['Ordered', 'On its way', 'Arriving', 'Delivered'];
+const STEPS = ['Ordered', 'On its way', 'Out for delivery', 'Delivered'];
 const GMAIL_ID = /^[0-9a-f]{8,20}$/;
 
 // Built from Gmail's own number for the email, never from a link inside one.
