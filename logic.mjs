@@ -92,3 +92,31 @@ export const checkText = ({ result, emails }) => ({
 
 // Older than this, the page says so instead of looking current.
 export const isOld = (madeAt, now) => now - madeAt > 15 * MINUTE;
+
+// Stepping through the calendar (D78). view: 0 today, 1 tomorrow, 'day', 'week' or 'month'.
+// at: the day it is about, or null for the one that belongs to today. All dates are 2027-01-05.
+export const plusDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const sundayOf = (date) => plusDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay());
+const firstOf = (month, n) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1, 12)).toISOString().slice(0, 10); };
+export const dayTo = (date, today) => (date === today ? { view: 0, at: null } : date === plusDays(today, 1) ? { view: 1, at: null } : { view: 'day', at: date });
+export function step(view, at, today, n) {
+  if (view === 'week') { const next = plusDays(at ?? today, n * 7); return { view, at: next === today ? null : next }; }
+  // The month that belongs to today is five weeks from this week on; the others are whole months.
+  if (view === 'month') return { view, at: at ? firstOf(at, n) : n < 0 ? firstOf(plusDays(sundayOf(today), -1), 0) : firstOf(plusDays(sundayOf(today), 34), today.slice(0, 7) === plusDays(sundayOf(today), 34).slice(0, 7) ? 1 : 0) };
+  return dayTo(plusDays(view === 'day' ? at : plusDays(today, view), n), today);
+}
+export function datesOf(view, at, today) {
+  const run = (from, length) => Array.from({ length }, (_, i) => plusDays(from, i));
+  if (view === 'day') return [at];
+  if (view === 'week') return run(at ?? today, 7);
+  if (!at) return run(sundayOf(today), 35);
+  const from = sundayOf(at), next = firstOf(at, 1);
+  const weeks = [4, 5, 6].find((w) => plusDays(from, w * 7) >= next);
+  return run(from, weeks * 7);
+}
+
+// The numbers on the bar at the bottom: only what still needs the person
+export function counts(view, waiting, budgetSigns) {
+  const soon = [...(view.todo?.items ?? []), ...(view.todo?.orders ?? []).filter((o) => o.signature)].filter((x) => !x.done && x.soon).length;
+  return { calendar: 0, todo: soon + waiting, info: (view.todo?.notices ?? []).filter((n) => !n.done).length, money: budgetSigns };
+}

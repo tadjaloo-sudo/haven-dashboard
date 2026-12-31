@@ -3,7 +3,8 @@
 
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
-import { checkText, clock, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, problemText, stateOf, todoSign, wayOf } from './logic.mjs';
+import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, plusDays, problemText, step as stepBy, stateOf, todoSign, wayOf } from './logic.mjs';
+import { createMoney } from './money.mjs';
 import { createNudges } from './nudges.mjs';
 import { createRouteMap } from './route-map.mjs';
 import { SignInError, createSession } from './session.mjs';
@@ -20,13 +21,29 @@ const el = (tag, className, ...children) => {
 const alertBox = (a) => el('p', 'elevator', el('strong', '', a.title), a.text);
 const tabs = [...document.querySelectorAll('nav button')];
 const session = CONFIG && createSession(CONFIG);
-const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, account: () => session?.email() ?? null, changed: () => draw(), save: async ({ id, calendar }, done) => { if (CONFIG && !(await askHaven('', { id, done, ...(calendar && { calendar }) }))) throw new Error('not signed in'); } });
+const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, asksPaid: () => view?.money_on === true, account: () => session?.email() ?? null, changed: () => draw(), save: saveTodo });
 const routeMap = createRouteMap({
   el,
   load: async () => { const lib = await import('./maplibre/maplibre-gl.mjs'); lib.setWorkerUrl(new URL('./maplibre/maplibre-gl-worker.mjs', import.meta.url).href); return lib; },
   // A square without streets, such as the harbour, has no file.
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
+const money = createMoney({ $, el, account: () => session?.email() ?? null, load: () => (CONFIG ? askHaven('?view=money') : view.money), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
+async function saveTodo({ id, calendar }, done, paid) {
+  if (CONFIG) {
+    if (!(await askHaven('', { id, done, ...(calendar && { calendar }), ...(paid !== undefined && { paid }) }))) throw new Error('not signed in');
+  } else pretendPaid(id, done, paid);
+  if (view.money_on) money.open();
+}
+// The made-up day keeps its own payments.
+function pretendPaid(id, done, paid) {
+  const m = view.money, today = view.days[0], bill = m.to_pay.find((b) => b.id === id) ?? m.taken?.find((b) => b.id === id);
+  if (!bill) return;
+  m.payments = m.payments.filter((p) => p.id !== id);
+  m.taken = [...(m.taken ?? []).filter((b) => b !== bill), ...(done ? [bill] : [])];
+  m.to_pay = m.to_pay.filter((b) => b !== bill).concat(done ? [] : [bill]);
+  if (done && paid && bill.cents && !bill.looks_paid) m.payments.unshift({ id, name: bill.name, category: 'home', cents: bill.cents, currency: bill.currency, day: today.date, date: today.date_text, email: null, confirmed: true });
+}
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
@@ -43,7 +60,8 @@ async function moveTodo(thing, day, undo, time) {
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => { ask.state = nextState(decision); };
 const asks = createAsks({ $, el, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
-let view = null, range = null, rangeProblem = false, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
+// at: the day the calendar was turned to, or null for today's own (D78). known: the days read so far
+let view = null, known = new Map(), rangeProblem = false, reading = false, at = null, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -100,56 +118,83 @@ function dayList(day, label) {
     el('h3', '', label ?? `${day.weekday} ${day.date_text}`),
     ...day.all_day.map((title) => el('p', 'row', el('span', 'when', 'All day'), el('span', 'what', title))),
     ...day.events.map((e) => el('p', `row${e.reminder ? ' remind' : ''}`, el('span', 'when', e.when), el('span', 'what', el('strong', '', e.title), (e.online || e.place) && el('span', 'place', e.online ? 'Online' : e.place)))),
-    day.all_day.length + day.events.length === 0 ? el('p', 'free', 'Nothing scheduled') : null);
+    day.all_day.length + day.events.length === 0 ? el('p', 'free', 'Nothing scheduled') : null,
+    day.did && el('ul', 'did', ...day.did.map((text) => el('li', '', text))));
 }
 
+const todayDate = () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone });
 const nameOf = (day) => {
-  const i = range.days.findIndex((d) => d.date === range.today);
-  const n = range.days.indexOf(day) - i;
-  return `${n === 0 ? 'Today, ' : n === 1 ? 'Tomorrow, ' : ''}${day.weekday} ${day.date_text}`;
+  const today = todayDate();
+  return `${day.date === today ? 'Today, ' : day.date === plusDays(today, 1) ? 'Tomorrow, ' : day.date === plusDays(today, -1) ? 'Yesterday, ' : ''}${day.weekday} ${day.date_text}`;
 };
 
-function month() {
-  const day = range.days.find((d) => d.date === picked) ?? range.days.find((d) => d.date === range.today);
-  const cells = range.days.map((d) => {
+function month(days) {
+  const today = todayDate(), title = at ? monthTitle([{ date: at }]) : monthTitle(days);
+  const day = days.find((d) => d.date === picked) ?? days.find((d) => d.date === (at ?? today));
+  const cells = days.map((d) => {
     const many = d.all_day.length + d.events.length;
     const date = Number(d.date.slice(8));
-    const b = el('button', `cell${d.date < range.today ? ' past' : ''}${d.date === range.today ? ' today' : ''}`, el('span', 'number', String(date)), el('span', 'dots', '\u25CF'.repeat(Math.min(many, 3)) + (many > 3 ? '+' : '')));
+    const b = el('button', `cell${d.date < today || (at && d.date.slice(0, 7) !== at.slice(0, 7)) ? ' past' : ''}${d.date === today ? ' today' : ''}`, el('span', 'number', String(date)), el('span', 'dots', '\u25CF'.repeat(Math.min(many, 3)) + (many > 3 ? '+' : '')));
     b.setAttribute('aria-label', `${nameOf(d)}: ${many === 0 ? 'nothing scheduled' : many === 1 ? '1 event' : `${many} events`}`);
     b.setAttribute('aria-pressed', String(d === day));
     b.dataset.date = d.date;
     b.addEventListener('click', () => { picked = d.date; draw(); });
     return b;
   });
-  return [el('h2', '', monthTitle(range.days)), el('div', 'grid', ...range.days.slice(0, 7).map((d) => { const h = el('span', 'head', d.weekday.slice(0, 3)); h.setAttribute('aria-hidden', 'true'); return h; }), ...cells), dayList(day, nameOf(day))];
+  return [el('h2', '', title), el('div', 'grid', ...days.slice(0, 7).map((d) => { const h = el('span', 'head', d.weekday.slice(0, 3)); h.setAttribute('aria-hidden', 'true'); return h; }), ...cells), dayList(day, nameOf(day))];
 }
 
 function drawRange() {
   const focused = document.activeElement?.dataset?.date;
-  if (rangeProblem || !range) $('range').replaceChildren(el('p', 'free', rangeProblem ? 'The calendar could not be read. Try again in a minute.' : 'Loading…'));
-  else if (shown === 'month') $('range').replaceChildren(...month());
-  else {
-    const i = range.days.findIndex((d) => d.date === range.today);
-    $('range').replaceChildren(el('h2', '', 'The next 7 days'), ...range.days.slice(i, i + 7).map((d) => dayList(d, nameOf(d))));
-  }
+  const days = datesOf(shown, at, todayDate()).map((d) => known.get(d));
+  const missing = days.includes(undefined);
+  if (missing) $('range').replaceChildren(el('p', 'free', rangeProblem ? 'The calendar could not be read. Try again in a minute.' : 'Loading…'));
+  else if (shown === 'month') $('range').replaceChildren(...month(days));
+  else if (shown === 'day') $('range').replaceChildren(el('h2', '', nameOf(days[0])), dayList(days[0], days[0].date < todayDate() ? 'What was planned' : 'What is planned'));
+  else $('range').replaceChildren(el('h2', '', at ? `${days[0].date_text} to ${days[6].date_text}` : 'The next 7 days'), ...days.map((d) => dayList(d, nameOf(d))));
   if (focused) document.querySelector(`[data-date="${CSS.escape(focused)}"]`)?.focus();
 }
 
+// Days are read when they are opened, and nothing of them is kept.
 async function loadRange() {
+  const wanted = () => (view && isWide() ? datesOf(shown, at, todayDate()).find((d) => !known.has(d)) : undefined);
+  const from = wanted();
+  if (!from || reading) return;
+  reading = true;
   rangeProblem = false;
   try {
-    range = CONFIG ? await askHaven('?view=range') : view.range;
+    const days = (CONFIG ? await askHaven(`?view=range&from=${from}`) : view.range)?.days ?? [];
+    days.forEach((d) => known.set(d.date, d));
+    rangeProblem = !known.has(from);
   } catch {
-    range = null;
     rangeProblem = true;
   }
+  reading = false;
   if (view && !$('today').hidden) draw();
+  // Turned further while this was being read
+  if (!rangeProblem && wanted()) loadRange();
+}
+const isWide = () => ['day', 'week', 'month'].includes(shown);
+const TITLES = { todo: 'To do', info: 'For your attention', money: 'Money' };
+
+function drawCounts() {
+  const signs = view.money_on ? money.signs() : [];
+  for (const [tab, n] of Object.entries(counts(view, waitingAsks(view.asks).length, signs.length))) {
+    const badge = $(`count-${tab}`);
+    badge.hidden = n === 0;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    // Read aloud as part of the button's name
+    badge.closest('button').setAttribute('aria-label', `${TITLES[tab] ?? 'Calendar'}${n ? `, ${n} waiting` : ''}`);
+  }
+  $('money-hint').hidden = shown !== 0 || signs.length === 0;
+  $('money-hint-text').textContent = signs.map((s) => s.text).join(' ');
 }
 
 const todosFirst = () => Boolean(view.days[0] && view.todo && isDayOver(view.days[0], now()) && nextTodos(view.todo).length);
 
 function draw() {
-  const wide = shown === 'week' || shown === 'month';
+  if (typeof shown === 'number') at = null;
+  const wide = isWide();
   const day = typeof shown === 'string' ? null : view.days[shown];
   const today = view.days[0];
   const sign = today && todosFirst() ? todoSign(nextTodos(view.todo)) : today ? nextUp(today, now(), view) : { title: 'Today', big: 'Not available', small: '', event: null };
@@ -162,11 +207,20 @@ function draw() {
   const problem = problemText(view.problems);
   $('problem').hidden = !problem;
   $('problem').textContent = problem ?? '';
-  const calendar = shown !== 'todo' && shown !== 'info';
+  const calendar = !['todo', 'info', 'money'].includes(shown);
   if (calendar) when = shown;
+  $('sign').classList.toggle('small', !calendar);
+  $('tab-title').hidden = calendar;
+  $('tab-title').textContent = TITLES[shown] ?? '';
   tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === (calendar ? 'calendar' : shown))));
   $('when-row').hidden = !calendar;
   $('when').value = String(when);
+  $('to-today').hidden = shown === 0;
+  const unit = shown === 'week' ? '7 days' : shown === 'month' ? 'month' : 'day';
+  $('earlier').setAttribute('aria-label', `Earlier: ${unit} before`);
+  $('later').setAttribute('aria-label', `Later: ${unit} after`);
+  if (document.activeElement !== $('go-date')) $('go-date').value = at ?? (shown === 1 ? plusDays(todayDate(), 1) : todayDate());
+  drawCounts();
   $('range').hidden = !wide;
   ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = !day; });
   if (wide) drawRange();
@@ -184,6 +238,8 @@ function draw() {
   $('email-now').disabled = checking;
   $('todo').hidden = shown !== 'todo';
   $('info').hidden = shown !== 'info';
+  $('money-tab').hidden = !view.money_on;
+  $('money').hidden = shown !== 'money';
   todo.drawInfo(view.todo, view.email.lines.length);
   todo.draw(view.todo, shown === 'todo' || shown === 'info');
   asks.draw(view.asks, shown === 'todo');
@@ -212,7 +268,7 @@ function draw() {
   $('email-lines').replaceChildren(...view.email.lines.map((l) => el('li', '', l)));
   $('email-note').textContent = view.email.note ?? '';
   const coming = view.briefing?.coming_up ?? [];
-  $('coming').hidden = coming.length === 0 || !calendar;
+  $('coming').hidden = coming.length === 0 || !calendar || at !== null;
   $('coming-list').replaceChildren(...coming.map((c) => el('div', 'ahead',
     el('h3', '', `${c.in_days}: ${c.title}`),
     el('p', 'place', c.place ? `${c.when}, ${c.place}` : c.when),
@@ -255,15 +311,17 @@ async function load() {
       if (!answer) return;
       view = answer;
     }
-    // Read again when the week or month is opened, or now if it is open.
-    range = null;
-    if (shown === 'week' || shown === 'month') loadRange();
+    // Read again when another day is opened, or now if one is open.
+    known = new Map();
+    rangeProblem = false;
+    loadRange();
     // Once per opening, so that it never takes the person away from another tab.
     if (!opened && todosFirst()) shown = 'todo';
     opened = true;
     show('today');
     if (['#todo', '#day'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : 'todo'; history.replaceState(null, '', location.pathname); }
     draw();
+    if (view.money_on) money.open();
     nudges.start();
   } catch {
     show('today');
@@ -297,18 +355,31 @@ async function checkNow() {
   draw();
 }
 
-function pick(what) {
+function pick(what, day = null) {
   checkSaid = '';
   shown = what;
+  at = day;
   picked = null;
   if (!view) return;
   draw();
-  if ((shown === 'week' || shown === 'month') && !range) loadRange();
+  loadRange();
+  if (shown === 'money') money.open();
 }
+// Calendar opens where it was left; tapped once more, it goes back to today.
+let left = null;
+const isCalendar = () => !(shown in TITLES);
 tabs.forEach((b) => b.addEventListener('click', () => {
-  if (b.dataset.show === 'calendar') pick(when); else pick(b.dataset.show);
+  const next = b.dataset.show;
+  if (next === 'calendar') { if (isCalendar()) pick(0); else pick(when, left); } else { if (isCalendar()) left = at; pick(next); }
+  window.scrollTo(0, 0);
 }));
 $('when').addEventListener('change', () => pick(/^\d$/.test($('when').value) ? Number($('when').value) : $('when').value));
+const turn = (n) => { if (!view) return; const next = stepBy(shown, at, todayDate(), n); pick(next.view, next.at); };
+$('earlier').addEventListener('click', () => turn(-1));
+$('later').addEventListener('click', () => turn(1));
+$('to-today').addEventListener('click', () => { pick(0); $('when').focus(); });
+$('go-date').addEventListener('change', () => { if (view && /^\d{4}-\d\d-\d\d$/.test($('go-date').value)) { const next = dayTo($('go-date').value, todayDate()); pick(next.view, next.at); } });
+$('money-hint-button').addEventListener('click', () => { pick('money'); window.scrollTo(0, 0); $('tab-title').focus(); });
 $('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); });
 $('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
 $('email-now').addEventListener('click', checkNow);
@@ -322,7 +393,7 @@ $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); routeMap.close(); view = null; range = null; todo.forget(); asks.forget(); ['asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
@@ -358,5 +429,5 @@ $('other-email').addEventListener('click', () => step(false));
 
 // The countdown moves on by itself; coming back after a while is like opening the page again.
 setInterval(() => { if (view && !$('today').hidden) draw(); }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; opened = false; load(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; at = null; left = null; opened = false; load(); } });
 if (CONFIG && !session.signedIn()) show('signin'); else load();

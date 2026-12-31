@@ -61,22 +61,25 @@ export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${
 
 // today(): the day of the list, 2027-01-05. move(thing, day, undo, time): keeps it and reads the list again, or throws,
 // with a word from PROBLEMS as its message if there is one. inCalendar(): moves the event in Google Calendar too
-// el, $: from app.mjs. save(thing, done): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
-export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false }) {
-  let last = null, problem = null;
+// asksPaid(): a bill is only checked off after "Did you pay it?" (D76)
+// el, $: from app.mjs. save(thing, done, paid): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
+export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false, asksPaid = () => false }) {
+  let last = null, problem = null, asking = null;
   const picked = new Map(); // what was chosen but not moved yet: the page draws itself again now and then
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
-  async function set(thing, done) {
+  // paid: true or false for a bill, if that was asked
+  async function set(thing, done, paid) {
     if (thing.saving) return;
+    asking = null;
     const before = thing.done;
     Object.assign(thing, { done, saving: true });
-    last = done ? thing : null;
+    last = done ? { thing, paid } : null;
     problem = null;
     changed();
     if (done && $('undo-button').offsetParent) $('undo-button').focus(); else document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus();
     try {
-      await save(thing, done);
+      await save(thing, done, paid);
     } catch {
       thing.done = before;
       last = null;
@@ -132,7 +135,12 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
   }
   const openEmail = (thing) => emailButtons(el, { id: thing.email, title: thing.title, account: account() });
   function tick(thing) {
-    const b = button('tick', '', () => set(thing, !thing.done));
+    const b = button('tick', '', () => {
+      if (!(thing.bill && !thing.done && asksPaid())) { set(thing, !thing.done); return; }
+      asking = asking === thing.id ? null : thing.id;
+      changed();
+      document.querySelector('[data-paid]')?.focus();
+    });
     b.dataset.tick = thing.id;
     b.setAttribute('role', 'checkbox');
     b.setAttribute('aria-checked', String(thing.done));
@@ -148,12 +156,22 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
   const row = (thing, ...inside) => el('div', `item${thing.done ? ' done' : ''}`, tick(thing), el('div', '', el('p', 'title', thing.title), ...inside, openEmail(thing)));
   const from = (thing) => thing.from && el('p', 'place', `From ${thing.from}`);
 
+  // Haven never assumes that a bill is paid.
+  function paidQuestion(thing) {
+    if (asking !== thing.id || thing.done) return null;
+    const yes = button('go', 'Yes, paid', () => set(thing, true, true));
+    yes.dataset.paid = thing.id;
+    return el('div', 'ask-paid', el('p', 'title', 'Did you pay it?'),
+      el('p', 'place', thing.amount ? `Yes adds ${thing.amount} to this month in Money, if its receipt isn't there already.` : 'The email had no amount, so Money can\'t count it.'),
+      el('div', 'actions', yes, button('', 'Not yet', () => { asking = null; changed(); document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus(); }), button('', 'Take it off, don\'t count it', () => set(thing, true, false))),
+      el('p', 'place', 'Take it off, for example, if it is a credit card bill: what you bought with the card counts already.'));
+  }
   function item(thing) {
     if (thing.done) return row(thing, from(thing));
     return row(thing, thing.due && el('p', 'due', thing.due), from(thing), !thing.moved_often && movedNote(thing.moves) && el('p', 'place', movedNote(thing.moves)),
-      thing.moved_often && el('div', 'hint', thing.moved_often, button('', 'Let it go', () => set(thing, true))), mover(thing),
+      thing.moved_often && el('div', 'hint', thing.moved_often, button('', 'Let it go', () => set(thing, true))), mover(thing), paidQuestion(thing),
       thing.hint && el('p', 'hint', thing.hint),
-      thing.looks_paid && el('div', 'hint', thing.looks_paid, button('', 'Yes, check it off', () => set(thing, true))));
+      thing.looks_paid && el('div', 'hint', thing.looks_paid, button('', 'Yes, check it off', () => set(thing, true, thing.bill && asksPaid() ? true : undefined))));
   }
   function order(thing) {
     if (thing.done && thing.signature) return row(thing, from(thing));
@@ -172,7 +190,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       $('todo-problem').hidden = !problem && Boolean(todo);
       $('todo-problem').textContent = problem ?? (todo ? '' : 'The To do list could not be read. Try again in a minute.');
       $('undo').hidden = !last || !todo || !visible;
-      $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : 'Checked off';
+      $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : last?.paid && last.thing.amount ? 'Paid, and counted in Money' : 'Checked off';
       // The page draws itself again now and then: not while a day is being picked.
       if (document.activeElement?.closest?.('[data-move]')) return;
       const opened = [...document.querySelectorAll('[data-move][open]')].map((d) => d.dataset.move);
@@ -201,7 +219,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       const soon = soonOf(todo);
       $('soon-list').replaceChildren(...(soon.length ? soon.map((x) => el('div', 'soon-row', el('p', '', el('strong', '', x.title)), x.signature && el('span', 'badge warn', 'Someone must sign for it'), el('p', 'place', x.due ?? x.when))) : [el('p', 'free', 'Nothing due in the next 7 days')]));
     },
-    undo: () => { if (last?.moved) moveTo(last.moved, last.moved.date, last.moved.time ?? null, true); else if (last) set(last, false); },
-    forget: () => { last = null; problem = null; picked.clear(); },
+    undo: () => { if (last?.moved) moveTo(last.moved, last.moved.date, last.moved.time ?? null, true); else if (last) set(last.thing, false); },
+    forget: () => { last = null; asking = null; problem = null; picked.clear(); },
   };
 }
