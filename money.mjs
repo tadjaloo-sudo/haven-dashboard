@@ -91,7 +91,7 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
   }
   const payment = (p) => el('li', `payment${p.refund ? ' back' : ''}`,
     el('p', 'money-row', el('strong', '', p.name), el('span', '', dollars(p.cents, p.currency))),
-    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && 'You said it is paid', p.twice && 'Same amount a few days before: maybe counted twice'].filter(Boolean).join('. ')),
+    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && 'You said it is paid', p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
     el('div', 'money-tools', !p.card && typeOf(p), emailButtons(el, { id: p.email, title: p.name, account: account() })));
   function group(id, name, total, items, budget = null) {
     const row = el('span', 'money-row', el('span', '', name), el('span', '', total));
