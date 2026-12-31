@@ -29,20 +29,21 @@ const routeMap = createRouteMap({
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
 const money = createMoney({ $, el, account: () => session?.email() ?? null, load: () => (CONFIG ? askHaven('?view=money') : view.money), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
-async function saveTodo({ id, calendar }, done, paid) {
+async function saveTodo({ id, calendar }, done, paid, cents) {
   if (CONFIG) {
-    if (!(await askHaven('', { id, done, ...(calendar && { calendar }), ...(paid !== undefined && { paid }) }))) throw new Error('not signed in');
-  } else pretendPaid(id, done, paid);
+    if (!(await askHaven('', { id, done, ...(calendar && { calendar }), ...(paid !== undefined && { paid }), ...(cents && { paid_cents: cents }) }))) throw new Error('not signed in');
+  } else pretendPaid(id, done, paid, cents);
   if (view.money_on) money.open();
 }
 // The made-up day keeps its own payments.
-function pretendPaid(id, done, paid) {
+function pretendPaid(id, done, paid, typed) {
   const m = view.money, today = view.days[0], bill = m.to_pay.find((b) => b.id === id) ?? m.taken?.find((b) => b.id === id);
   if (!bill) return;
   m.payments = m.payments.filter((p) => p.id !== id);
   m.taken = [...(m.taken ?? []).filter((b) => b !== bill), ...(done ? [bill] : [])];
   m.to_pay = m.to_pay.filter((b) => b !== bill).concat(done ? [] : [bill]);
-  if (done && paid && bill.cents && !bill.looks_paid) m.payments.unshift({ id, name: bill.name, category: 'home', cents: bill.cents, currency: bill.currency, day: today.date, date: today.date_text, email: null, confirmed: true });
+  const cents = typed ?? bill.cents;
+  if (done && paid && cents && !bill.looks_paid) m.payments.unshift({ id, name: bill.name, category: 'home', ...(bill.card && { card: true }), cents, currency: bill.currency, day: today.date, date: today.date_text, email: null, confirmed: true });
 }
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {

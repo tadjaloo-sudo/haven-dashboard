@@ -276,3 +276,21 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .money-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 4px; }
 .money-type { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; }
 .money-type select { font-weight: 400; border-width: 1px; padding: 4px 8px; }
+.with-sign { display: flex; align-items: center; gap: 6px; max-width: 12em; }
+.ask-paid .field { margin: 8px 0; }
+.ask-paid .field label { display: block; }
+
+/* Your plan (D79) */
+.state { border-left: 8px solid var(--free); padding: 2px 0 2px 14px; margin-top: 8px; }
+.state.near { border-color: #d99a00; }
+.state.over { border-color: var(--stairs); }
+.state strong { display: block; font-size: 22px; line-height: 1.25; }
+#money .tips { margin: 12px 0; padding-left: 20px; }
+.plan { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-variant-numeric: tabular-nums; }
+.plan th, .plan td { padding: 8px 0 8px 10px; border-top: 1px solid var(--rule); text-align: right; vertical-align: top; }
+.plan th:first-child { text-align: left; padding-left: 0; }
+.plan thead th { border: 0; font-size: 14px; color: var(--soft); }
+.plan .level { display: block; font-size: 14px; font-weight: 400; }
+.level::before { content: "\25CF\00a0"; color: var(--free); }
+.level.near::before { color: #d99a00; }
+.level.over::before { color: var(--stairs); }

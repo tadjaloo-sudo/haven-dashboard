@@ -2,6 +2,15 @@
 // on their calendar to do (D68). Checking something off changes only Haven's
 // own list, never the email or the calendar.
 
+// "1,200", "$85.50" -> cents, "" -> null, anything else -> undefined
+export function readAmount(text, least = 100) {
+  const t = String(text ?? '').trim();
+  if (t === '') return null;
+  const m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{1,2}))?$/.exec(t);
+  const cents = m ? Number(m[1].replaceAll(',', '')) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : -1;
+  return cents >= least && cents <= 100_000_000 ? cents : undefined;
+}
+
 const GROUPS = ['Overdue', 'Next 7 days', 'Later', 'No date'];
 const STEPS = ['Ordered', 'On its way', 'Arriving'];
 const GMAIL_ID = /^[0-9a-f]{8,20}$/;
@@ -62,14 +71,14 @@ export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${
 // today(): the day of the list, 2027-01-05. move(thing, day, undo, time): keeps it and reads the list again, or throws,
 // with a word from PROBLEMS as its message if there is one. inCalendar(): moves the event in Google Calendar too
 // asksPaid(): a bill is only checked off after "Did you pay it?" (D76)
-// el, $: from app.mjs. save(thing, done, paid): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
+// el, $: from app.mjs. save(thing, done, paid, cents): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
 export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false, asksPaid = () => false }) {
-  let last = null, problem = null, asking = null;
+  let last = null, problem = null, asking = null, typed = null;
   const picked = new Map(); // what was chosen but not moved yet: the page draws itself again now and then
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
   // paid: true or false for a bill, if that was asked
-  async function set(thing, done, paid) {
+  async function set(thing, done, paid, cents) {
     if (thing.saving) return;
     asking = null;
     const before = thing.done;
@@ -79,7 +88,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     changed();
     if (done && $('undo-button').offsetParent) $('undo-button').focus(); else document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus();
     try {
-      await save(thing, done, paid);
+      await save(thing, done, paid, cents);
     } catch {
       thing.done = before;
       last = null;
@@ -138,6 +147,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     const b = button('tick', '', () => {
       if (!(thing.bill && !thing.done && asksPaid())) { set(thing, !thing.done); return; }
       asking = asking === thing.id ? null : thing.id;
+      typed = null;
       changed();
       document.querySelector('[data-paid]')?.focus();
     });
@@ -159,19 +169,32 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
   // Haven never assumes that a bill is paid.
   function paidQuestion(thing) {
     if (asking !== thing.id || thing.done) return null;
-    const yes = button('go', 'Yes, paid', () => set(thing, true, true));
+    // The email knows what is owed on a card, not what was paid.
+    const asks = thing.card || !thing.amount, input = el('input'), wrong = el('p', 'overdue');
+    if (asks) {
+      typed ??= (thing.amount ?? '').replace(/^\$/, '');
+      Object.assign(input, { id: 'paid-amount', inputMode: 'decimal', autocomplete: 'off', value: typed });
+      input.addEventListener('input', () => { typed = input.value; });
+    }
+    const label = el('label', '', 'How much did you pay?');
+    label.htmlFor = 'paid-amount';
+    const yes = button('go', 'Yes, paid', () => {
+      const cents = asks ? readAmount(typed) : undefined;
+      if (asks && !cents) { wrong.textContent = 'Write what you paid, such as 85.50.'; input.focus(); return; }
+      set(thing, true, true, cents);
+    });
     yes.dataset.paid = thing.id;
     return el('div', 'ask-paid', el('p', 'title', 'Did you pay it?'),
-      el('p', 'place', thing.amount ? `Yes adds ${thing.amount} to this month in Money, if its receipt isn't there already.` : 'The email had no amount, so Money can\'t count it.'),
-      el('div', 'actions', yes, button('', 'Not yet', () => { asking = null; changed(); document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus(); }), button('', 'Take it off, don\'t count it', () => set(thing, true, false))),
-      el('p', 'place', 'Take it off, for example, if it is a credit card bill: what you bought with the card counts already.'));
+      asks ? el('div', 'field', label, el('span', 'with-sign', '$', input), wrong) : el('p', 'place', `Yes adds ${thing.amount} to this month in Money, if its receipt isn't there already.`),
+      thing.card && el('p', 'place', 'It goes under Credit cards, not under spending: what you bought with the card counts already.'),
+      el('div', 'actions', yes, button('', 'Not yet', () => { asking = null; changed(); document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus(); }), button('', 'Take it off, don\'t count it', () => set(thing, true, false))));
   }
   function item(thing) {
     if (thing.done) return row(thing, from(thing));
     return row(thing, thing.due && el('p', 'due', thing.due), from(thing), !thing.moved_often && movedNote(thing.moves) && el('p', 'place', movedNote(thing.moves)),
       thing.moved_often && el('div', 'hint', thing.moved_often, button('', 'Let it go', () => set(thing, true))), mover(thing), paidQuestion(thing),
       thing.hint && el('p', 'hint', thing.hint),
-      thing.looks_paid && el('div', 'hint', thing.looks_paid, button('', 'Yes, check it off', () => set(thing, true, thing.bill && asksPaid() ? true : undefined))));
+      thing.looks_paid && el('div', 'hint', thing.looks_paid, button('', 'Yes, check it off', () => set(thing, true, thing.bill && asksPaid() ? !thing.card : undefined))));
   }
   function order(thing) {
     if (thing.done && thing.signature) return row(thing, from(thing));
@@ -190,9 +213,9 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       $('todo-problem').hidden = !problem && Boolean(todo);
       $('todo-problem').textContent = problem ?? (todo ? '' : 'The To do list could not be read. Try again in a minute.');
       $('undo').hidden = !last || !todo || !visible;
-      $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : last?.paid && last.thing.amount ? 'Paid, and counted in Money' : 'Checked off';
+      $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : last?.paid ? 'Paid, and counted in Money' : 'Checked off';
       // The page draws itself again now and then: not while a day is being picked.
-      if (document.activeElement?.closest?.('[data-move]')) return;
+      if (document.activeElement?.closest?.('[data-move], .ask-paid .field')) return;
       const opened = [...document.querySelectorAll('[data-move][open]')].map((d) => d.dataset.move);
       const focused = document.activeElement?.dataset?.tick;
       const things = todo ? [...todo.items, ...todo.orders.filter((o) => o.signature)] : [];
