@@ -28,7 +28,8 @@ export function budgetLine(spent, budget) {
 }
 
 // data: the answer of moneyView(). The budget is for this month, so older months are shown without it.
-export function monthOf(data, month) {
+// also: types to list this month even while nothing was paid, so that the totals and the plan name the same ones
+export function monthOf(data, month, also = []) {
   const of = data.payments.filter((p) => p.day.startsWith(month)), counted = of.filter((p) => p.currency === '$' && !p.card);
   const toCards = of.filter((p) => p.currency === '$' && p.card), names = [...new Set(toCards.map((p) => p.name))];
   const current = month === data.today.slice(0, 7);
@@ -39,7 +40,7 @@ export function monthOf(data, month) {
     groups: Object.entries(data.categories).map(([id, name]) => {
       const items = counted.filter((p) => p.category === id), cents = sum(items);
       return { id, name, cents, items, budget: budget(id, cents) };
-    }).filter((g) => g.items.length || g.budget).sort((a, b) => b.cents - a.cents),
+    }).filter((g) => g.items.length || g.budget || (current && also.includes(g.id))).sort((a, b) => b.cents - a.cents),
     // Paid to credit cards: never part of the total, because what was bought with them counts there
     cards: { cents: sum(toCards), budget: budget('cards', sum(toCards)), by: names.map((name) => ({ name, cents: sum(toCards.filter((p) => p.name === name)), items: toCards.filter((p) => p.name === name) })) },
     other_currency: of.filter((p) => p.currency !== '$'),
@@ -230,9 +231,13 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const t = adviceText(a, dollars), words = { ok: 'Fits', near: 'A little high', over: 'Too high' };
     const table = el('table', 'plan', el('thead', '', el('tr', '', ...['Type', 'Usually', 'Could be'].map((h) => el('th', '', h)))),
       el('tbody', '', ...a.rows.map((r) => el('tr', '', el('th', '', r.name, el('span', `level ${r.level}`, words[r.level])), el('td', '', dollars(Math.round(r.usual / 100) * 100).replace(/\.00$/, '')), el('td', '', dollars(r.suggested).replace(/\.00$/, ''))))));
+    const names = a.months.map((x) => titleOf(x).split(' ')[0]);
+    const usually = names.length > 1 ? `the average of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : `what ${names[0]} came to`;
     return [
       el('p', `state ${a.level}`, el('strong', '', t.state), t.line),
       el('ul', 'tips', ...t.tips.map((x) => el('li', '', x))), table,
+      el('p', 'place', `"Usually" is ${usually}. The totals at the top are only this month.`),
+      ...a.once.map(({ name, payment: p }) => el('p', 'place', `Not in the plan: ${name}. There was only one payment in that time, ${dollars(p.cents)} to ${p.name} on ${p.date}. Wrong type? Change it under ${titleOf(p.day.slice(0, 7))}.`)),
       ...(a.pots.length ? setAside(a) : []),
       el('p', '', `With this plan about ${dollars(Math.max(0, Math.round(a.save / 100) * 100)).replace(/\.00$/, '')} is left to save each month${a.debt ? `, after about ${dollars(Math.round(a.debt / 100) * 100).replace(/\.00$/, '')} extra for credit cards` : ''}.`),
       a.cards > 0 && el('p', 'place', `About ${dollars(Math.round(a.cards / 100) * 100).replace(/\.00$/, '')} a month goes to credit cards. ${a.unseen ? `That is ${dollars(Math.round(a.unseen / 100) * 100).replace(/\.00$/, '')} more than Haven can see purchases for: store purchases, interest or old balances. The plan counts that part.` : 'It isn\'t added here, because what you bought with them is.'}`),
@@ -347,7 +352,8 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const shown = data && withShares(data);
     if (!data) { $('money-body').replaceChildren(el('p', 'free', problem ? 'The payments could not be read. Try again in a minute.' : 'Loading…')); return; }
     const months = monthsOf(shown);
-    const m = monthOf(shown, months.includes(month) ? month : months[0]), at = months.indexOf(m.month);
+    const planned = data.plan ? (advise(shown, data.plan)?.rows ?? []).map((r) => r.id) : [];
+    const m = monthOf(shown, months.includes(month) ? month : months[0], planned), at = months.indexOf(m.month);
     const go = (i, id) => { month = months[i]; opened.clear(); said = ''; draw(); ($(id)?.disabled ? $('money-month') : $(id)).focus(); };
     const select = el('select', '', ...months.map((x) => { const o = el('option', '', titleOf(x)); o.value = x; return o; }));
     Object.assign(select, { id: 'money-month', value: m.month });

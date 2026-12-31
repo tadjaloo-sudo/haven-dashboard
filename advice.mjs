@@ -38,7 +38,10 @@ export function advise(data, raw) {
     const of = data.payments.filter((p) => !p.card && newestShare(shares, p.name) === s);
     return { category: of[0]?.category ?? 'home', cents: monthly(s, mean(inMonths.filter((p) => of.includes(p)).map((p) => ({ cents: p.whole ?? p.cents })))) };
   });
-  const rows = Object.entries(data.categories).map(([id, name]) => ({ id, name, need: NEEDS.includes(id), usual: mean(counted.filter((p) => !p.card && p.category === id)) + shared.filter((s) => s.category === id).reduce((n, s) => n + s.cents, 0) })).filter((r) => r.usual > 0);
+  // One payment in several months, such as paying somebody back, isn't what a month usually costs.
+  const of = (id) => inMonths.filter((p) => !p.card && !p.refund && p.category === id);
+  const once = months.length < 2 ? [] : Object.entries(data.categories).filter(([id]) => of(id).length === 1 && !isShared(of(id)[0]) && !shared.some((s) => s.category === id)).map(([id, name]) => ({ id, name, payment: of(id)[0] }));
+  const rows = Object.entries(data.categories).filter(([id]) => !once.some((x) => x.id === id)).map(([id, name]) => ({ id, name, need: NEEDS.includes(id), usual: mean(counted.filter((p) => !p.card && p.category === id)) + shared.filter((s) => s.category === id).reduce((n, s) => n + s.cents, 0) })).filter((r) => r.usual > 0);
   const sum = (list, f) => list.reduce((n, r) => n + r[f], 0);
   // From here on `usual` is what the month's income has to pay for.
   rows.forEach((r) => { r.saved_for = Math.min(r.usual, pots.filter((s) => s.for === r.id).reduce((n, s) => n + s.month, 0)); r.usual -= r.saved_for; });
@@ -63,7 +66,7 @@ export function advise(data, raw) {
   const usual = sum(rows, 'usual'), suggested = sum(rows, 'suggested');
   const left = plan.income - debt - usual;
   return {
-    months, shared: shared.length > 0, rows: rows.sort((a, b) => b.usual - a.usual), cards, unseen, usual, suggested, left, debt,
+    months, once, shared: shared.length > 0, rows: rows.sort((a, b) => b.usual - a.usual), cards, unseen, usual, suggested, left, debt,
     // Set aside in all, also for spending later
     pots, income: plan.income, save: plan.income - debt - suggested + from_pots, goal, needs_too_high: free < 0,
     level: left < 0 ? 'over' : left < plan.income * TIGHT ? 'near' : 'ok',
