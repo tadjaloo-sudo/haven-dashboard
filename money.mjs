@@ -55,8 +55,9 @@ export function budgetSigns(data) {
 }
 
 // load(): asks Haven -> the answer of moneyView(). save(change): keeps a budget or a type, or throws.
+// saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
-export function createMoney({ $, el, load, save, changed = () => {}, account = () => null }) {
+export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null }) {
   let data = null, problem = false, busy = false, month = null, editing = null, planning = null, sharing = null, said = '';
   const opened = new Set();
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -343,9 +344,12 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
     draw,
     signs: () => { const shown = data && withShares(data); return [...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
     // While a budget is being typed, nothing is read or drawn over it.
-    async open() {
+    // onlySaved: shows what this device has, without asking Haven
+    async open(onlySaved = false) {
       if (editing || planning || sharing) return;
+      data ??= saved();
       draw();
+      if (onlySaved) { changed(); return; }
       if (busy) return;
       busy = true;
       problem = false;

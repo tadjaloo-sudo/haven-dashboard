@@ -87,6 +87,7 @@ export const checkText = ({ result, emails }) => ({
   read: emails === 0 ? 'No new emails.' : `Read ${emails === 1 ? '1 email' : `${emails} emails`}. What matters is on your lists.`,
   busy: 'Haven is already reading your email. Tap Refresh in a minute.',
   limit: 'That was the last time for today: 4 a day. Haven still reads your email by itself.',
+  offline: 'That needs the internet. Try again when you are online.',
   slow: 'This takes longer than usual. Tap Refresh in a minute.',
 })[result] ?? 'Your email could not be read. Try again in a few minutes.';
 

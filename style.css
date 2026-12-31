@@ -133,7 +133,7 @@ summary::-webkit-details-marker { display: none; }
 .emails { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .open-email { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 .item.done .title { font-weight: 400; text-decoration: line-through; }
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; list-style: none; margin-top: 8px; font-size: 14px; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; list-style: none; margin-top: 8px; font-size: 14px; }
 .steps li { border-top: 6px solid var(--rule); padding-top: 4px; margin: 0; color: var(--soft); }
 .steps li.reached { border-color: var(--free); color: var(--ink); }
 .steps li.current { font-weight: 700; }
@@ -252,6 +252,16 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .map-credit p { margin: 0; padding: 0 10px 8px; color: #111; }
 .map-credit a { color: inherit; }
 .pin.walk { width: 0; height: 0; border: 0; background: none; }
+
+#offline { border: 2px solid var(--rule); border-radius: 6px; padding: 8px 12px; margin-top: 14px; }
+/* Not mine (D83) */
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+.not-mine-button { padding: 0; }
+.not-mine-open { flex: 1 1 100%; }
+.not-mine { border: 3px solid var(--ink); border-radius: 6px; padding: 12px 14px; margin: 4px 0 10px; }
+.not-mine .actions { gap: 10px; margin: 4px 0 0; }
+form.not-mine button:not(.go) { background: transparent; color: var(--ink); }
+#not-mine .money-row { align-items: center; }
 
 /* Did you pay it? */
 .ask-paid { border: 3px solid var(--ink); border-radius: 6px; padding: 12px 14px; margin: 10px 0; }

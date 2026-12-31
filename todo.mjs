@@ -12,7 +12,7 @@ export function readAmount(text, least = 100) {
 }
 
 const GROUPS = ['Overdue', 'Next 7 days', 'Later', 'No date'];
-const STEPS = ['Ordered', 'On its way', 'Arriving'];
+const STEPS = ['Ordered', 'On its way', 'Arriving', 'Delivered'];
 const GMAIL_ID = /^[0-9a-f]{8,20}$/;
 
 // Built from Gmail's own number for the email, never from a link inside one.
@@ -64,6 +64,7 @@ const PROBLEMS = {
   refused: 'Google Calendar did not allow it, so nothing was moved.',
   changed: 'It was just changed in Google Calendar, so nothing was moved. Try again.',
   not_reached: 'Google Calendar did not answer, so nothing was moved. Try again in a minute.',
+  offline: 'That needs the internet. Try again when you are online.',
   unclear: 'Google Calendar did not answer clearly. Look there before you try again.',
 };
 export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${moves} times`}` : null);
@@ -71,8 +72,9 @@ export const movedNote = (moves) => (moves ? `Moved ${moves === 1 ? 'once' : `${
 // today(): the day of the list, 2027-01-05. move(thing, day, undo, time): keeps it and reads the list again, or throws,
 // with a word from PROBLEMS as its message if there is one. inCalendar(): moves the event in Google Calendar too
 // asksPaid(): a bill is only checked off after "Did you pay it?" (D76)
+// notMine: from createNotMine()
 // el, $: from app.mjs. save(thing, done, paid, cents): keeps it, or throws. changed(): draws the page again. account(): the person's address, or null
-export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false, asksPaid = () => false }) {
+export function createTodo({ $, el, save, changed, account = () => null, move = null, today = () => null, inCalendar = () => false, asksPaid = () => false, notMine = null }) {
   let last = null, problem = null, asking = null, typed = null;
   const picked = new Map(); // what was chosen but not moved yet: the page draws itself again now and then
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -143,6 +145,9 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     return box;
   }
   const openEmail = (thing) => emailButtons(el, { id: thing.email, title: thing.title, account: account() });
+  // A bill that isn't the person's own is never counted.
+  const notMineButton = (thing) => (notMine && !thing.calendar ? notMine.button(thing, { id: thing.id }, () => set(thing, true, thing.bill ? false : undefined)) : null);
+  const links = (thing) => { const of = [openEmail(thing), notMineButton(thing)].filter(Boolean); return of.length ? el('div', 'links', ...of) : null; };
   function tick(thing) {
     const b = button('tick', '', () => {
       if (!(thing.bill && !thing.done && asksPaid())) { set(thing, !thing.done); return; }
@@ -163,7 +168,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     b.setAttribute('aria-label', `Got it: ${thing.title}`);
     return b;
   }
-  const row = (thing, ...inside) => el('div', `item${thing.done ? ' done' : ''}`, tick(thing), el('div', '', el('p', 'title', thing.title), ...inside, openEmail(thing)));
+  const row = (thing, ...inside) => el('div', `item${thing.done ? ' done' : ''}`, tick(thing), el('div', '', el('p', 'title', thing.title), ...inside, links(thing)));
   const from = (thing) => thing.from && el('p', 'place', `From ${thing.from}`);
 
   // Haven never assumes that a bill is paid.
@@ -203,7 +208,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       if (i === thing.step) li.setAttribute('aria-current', 'step');
       return li;
     }));
-    if (!thing.signature) return el('div', 'package', el('p', 'title', thing.title), el('p', 'due', thing.when), from(thing), steps, el('div', 'actions', gotIt(thing), openEmail(thing)));
+    if (!thing.signature) return el('div', 'package', el('p', 'title', thing.title), el('p', 'due', thing.when), from(thing), steps, el('div', 'actions', gotIt(thing)), links(thing));
     return row(thing, el('p', 'due', thing.when), thing.signature && el('p', '', el('span', 'badge warn', 'Someone must sign for it')), from(thing), thing.hint && el('p', 'hint', thing.hint), steps);
   }
 
@@ -215,7 +220,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       $('undo').hidden = !last || !todo || !visible;
       $('undo-text').textContent = last?.moved ? `Moved${inCalendar() ? ', also in Google Calendar' : ''}` : last?.paid ? 'Paid, and counted in Money' : 'Checked off';
       // The page draws itself again now and then: not while a day is being picked.
-      if (document.activeElement?.closest?.('[data-move], .ask-paid .field')) return;
+      if (document.activeElement?.closest?.('[data-move], .ask-paid .field') || notMine?.typing()) return;
       const opened = [...document.querySelectorAll('[data-move][open]')].map((d) => d.dataset.move);
       const focused = document.activeElement?.dataset?.tick;
       const things = todo ? [...todo.items, ...todo.orders.filter((o) => o.signature)] : [];
@@ -233,9 +238,10 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
     },
     // Nothing to do here (D64): packages that just arrive
     drawInfo(todo, appointments) {
+      if (notMine?.typing()) return;
       const orders = todo?.orders.filter((o) => !o.signature && !o.done) ?? [];
       const notices = todo?.notices?.filter((n) => !n.done) ?? [];
-      $('info-list').replaceChildren(...(notices.length ? [el('h2', '', 'Notices'), ...notices.map((n) => el('div', 'package', el('p', 'title', n.title), n.when && el('p', 'due', n.when), from(n), el('div', 'actions', gotIt(n), openEmail(n))))] : []), ...(orders.length ? [el('h2', '', 'Packages'), el('p', 'place', 'Nothing to do. They go away by themselves once they arrive.'), ...orders.map(order)] : appointments || notices.length ? [] : [el('p', 'title', 'Nothing new')]));
+      $('info-list').replaceChildren(...(notices.length ? [el('h2', '', 'Notices'), ...notices.map((n) => el('div', 'package', el('p', 'title', n.title), n.when && el('p', 'due', n.when), from(n), el('div', 'actions', gotIt(n)), links(n)))] : []), ...(orders.length ? [el('h2', '', 'Packages'), el('p', 'place', 'Nothing to do. They go away by themselves a few days after they arrive.'), ...orders.map(order)] : appointments || notices.length ? [] : [el('p', 'title', 'Nothing new')]));
     },
     // The short list under today's schedule
     drawSoon(todo) {

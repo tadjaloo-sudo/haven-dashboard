@@ -26,7 +26,7 @@ export function summary(picked) {
 }
 
 // el, $: from app.mjs. save(ask, decision): gives one answer, or throws. reload(): reads the page again.
-export function createAsks({ $, el, save, reload, account = () => null }) {
+export function createAsks({ $, el, save, reload, account = () => null, notMine = null }) {
   let list = [], visible = false, busy = false, problem = null;
   const picked = new Map();
 
@@ -47,16 +47,18 @@ export function createAsks({ $, el, save, reload, account = () => null }) {
     busy = true;
     problem = null;
     redraw();
-    let failed = 0;
+    let failed = 0, offline = false;
     for (const [ask, decision] of answers) {
       try {
         await save(ask, decision);
         picked.delete(ask.id);
-      } catch {
+      } catch (error) {
+        offline ||= error?.message === 'offline';
         failed += 1;
       }
     }
-    if (failed) problem = `Haven could not tell whether ${failed === 1 ? 'one answer' : `${failed} answers`} worked. This is how it stands now.`;
+    if (offline) problem = 'Haven could not be reached, so your answer may not be saved. Once you are online, this shows how it stands.';
+    else if (failed) problem = `Haven could not tell whether ${failed === 1 ? 'one answer' : `${failed} answers`} worked. This is how it stands now.`;
     await reload();
     busy = false;
     redraw();
@@ -83,10 +85,11 @@ export function createAsks({ $, el, save, reload, account = () => null }) {
       ask.state !== 'doing' && el('div', 'actions',
         ...choices(ask.state).map(([text, d]) => button(text, d, ask, () => pick(ask, d), picked.get(ask.id) === d)),
         ...directly(ask.state).map(([text, d]) => button(text, d, ask, () => send([[ask, d]])))),
-      link);
+      el('div', 'links', link, ['waiting', 'later'].includes(ask.state) && notMine?.button(ask, { ask: ask.id }, () => send([[ask, 'no']]))));
   }
 
   function redraw() {
+    if (notMine?.typing()) return;
     const focused = document.activeElement?.dataset?.answer;
     // An answer to a question that isn't open any more can't be saved.
     for (const id of [...picked.keys()]) if (!list.some((a) => a.id === id && choices(a.state).length)) picked.delete(id);

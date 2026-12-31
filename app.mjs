@@ -5,7 +5,9 @@ import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
 import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, plusDays, problemText, step as stepBy, stateOf, todoSign, wayOf } from './logic.mjs';
 import { createMoney } from './money.mjs';
+import { createNotMine } from './not-mine.mjs';
 import { createNudges } from './nudges.mjs';
+import { createOffline, offlineText, withQueue } from './offline.mjs';
 import { createRouteMap } from './route-map.mjs';
 import { SignInError, createSession } from './session.mjs';
 import { createTodo, nextTodos } from './todo.mjs';
@@ -20,19 +22,47 @@ const el = (tag, className, ...children) => {
 // Shown before a route is opened, so that there is time to plan for it (D74).
 const alertBox = (a) => el('p', 'elevator', el('strong', '', a.title), a.text);
 const tabs = [...document.querySelectorAll('nav button')];
-const session = CONFIG && createSession(CONFIG);
-const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, asksPaid: () => view?.money_on === true, account: () => session?.email() ?? null, changed: () => draw(), save: saveTodo });
+// The page keeps the last answer on this device, for when there is no internet (D84).
+const GET_MS = 25_000, POST_MS = 30_000, CHECK_MS = 170_000, AGAIN_MS = 60_000;
+const session = CONFIG && createSession(CONFIG, { fetch: (url, init) => fetch(url, { signal: AbortSignal.timeout(GET_MS), ...init }) });
+const offline = createOffline();
+const notMine = createNotMine({ $, el, redraw: () => { if (view) draw(); }, reload: async () => { if (CONFIG) await reload(); }, save: async (change) => { if (!CONFIG) pretendNotMine(change); else if (!(await askHaven('', change))) throw new Error('not signed in'); } });
+const todo = createTodo({ $, el, today: () => view.days[0]?.date ?? new Date(now()).toLocaleDateString('en-CA', { timeZone: view.time_zone }), move: moveTodo, inCalendar: () => view?.moves_calendar === true, asksPaid: () => view?.money_on === true, account: () => session?.email() ?? null, changed: () => draw(), save: saveTodo, notMine });
 const routeMap = createRouteMap({
   el,
   load: async () => { const lib = await import('./maplibre/maplibre-gl.mjs'); lib.setWorkerUrl(new URL('./maplibre/maplibre-gl-worker.mjs', import.meta.url).href); return lib; },
   // A square without streets, such as the harbour, has no file.
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
-const money = createMoney({ $, el, account: () => session?.email() ?? null, load: () => (CONFIG ? askHaven('?view=money') : view.money), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
+const money = createMoney({ $, el, account: () => session?.email() ?? null, load: loadMoney, saved: () => (CONFIG ? offline.money() : null), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
+async function loadMoney() {
+  if (!CONFIG) return view.money;
+  try {
+    const answer = await askHaven('?view=money');
+    if (answer) offline.keepMoney(answer);
+    return answer;
+  } catch (error) {
+    const saved = error.message === 'offline' && offline.money();
+    if (!saved) throw error;
+    return saved;
+  }
+}
 async function saveTodo({ id, calendar }, done, paid, cents) {
-  if (CONFIG) {
-    if (!(await askHaven('', { id, done, ...(calendar && { calendar }), ...(paid !== undefined && { paid }), ...(cents && { paid_cents: cents }) }))) throw new Error('not signed in');
-  } else pretendPaid(id, done, paid, cents);
+  if (!CONFIG) pretendPaid(id, done, paid, cents);
+  else {
+    const change = { id, done, ...(calendar && { calendar }), ...(paid !== undefined && { paid }), ...(cents && { paid_cents: cents }) };
+    try {
+      if (!(await askHaven('', change))) throw new Error('not signed in');
+      offline.drop(id);
+      offline.mark(change);
+      changedSince.push(change);
+    } catch (error) {
+      // Without internet it waits on this device, and is sent before the page is read again.
+      if (error.message !== 'offline' || !offline.add(change)) throw error;
+      net = 'off';
+      return;
+    }
+  }
   if (view.money_on) money.open();
 }
 // The made-up day keeps its own payments.
@@ -45,13 +75,20 @@ function pretendPaid(id, done, paid, typed) {
   const cents = typed ?? bill.cents;
   if (done && paid && cents && !bill.looks_paid) m.payments.unshift({ id, name: bill.name, category: 'home', ...(bill.card && { card: true }), cents, currency: bill.currency, day: today.date, date: today.date_text, email: null, confirmed: true });
 }
+function pretendNotMine({ not_mine: about, mine_again: key }) {
+  if (key) { view.not_mine = view.not_mine.filter((p) => p.key !== key); return; }
+  const all = [...view.todo.items, ...view.todo.orders, ...view.todo.notices], email = about.id ? all.find((x) => x.id === about.id).email : view.asks.find((a) => a.id === about.ask).email;
+  for (const list of ['items', 'orders', 'notices']) view.todo[list] = view.todo[list].filter((x) => x.email !== email);
+  view.asks = view.asks.filter((a) => a.email !== email);
+  view.not_mine = [...(view.not_mine ?? []), { key: about.name.toLowerCase(), name: about.name }];
+}
 const nudges = createNudges({ $, pretend: !CONFIG, key: () => view?.push_key ?? null, anywhere: () => view?.nudges_on === true, ask: (change) => askHaven('', change) });
 async function moveTodo(thing, day, undo, time) {
   if (CONFIG) {
     const answer = await askHaven('', { id: thing.id, move_to: day, undo, time, ...(undo && { minutes: thing.minutes }) });
     if (!answer) throw new Error('not signed in');
     if (!answer.ok) throw new Error(answer.problem);
-    return load();
+    return reload();
   }
   const item = view.todo.items.find((i) => i.id === thing.id);
   const words = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
@@ -60,9 +97,12 @@ async function moveTodo(thing, day, undo, time) {
 }
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => { ask.state = nextState(decision); };
-const asks = createAsks({ $, el, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await load(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
+const asks = createAsks({ $, el, notMine, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await reload(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
 // at: the day the calendar was turned to, or null for today's own (D78). known: the days read so far
 let view = null, known = new Map(), rangeProblem = false, reading = false, at = null, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
+// net: 'on', 'reading' while the saved day is shown until the new one comes, or 'off'
+// changedSince: checked off while the day was being read, which that answer may not know yet
+let net = 'on', tried = 0, loading = null, changedSince = [];
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -149,7 +189,7 @@ function drawRange() {
   const focused = document.activeElement?.dataset?.date;
   const days = datesOf(shown, at, todayDate()).map((d) => known.get(d));
   const missing = days.includes(undefined);
-  if (missing) $('range').replaceChildren(el('p', 'free', rangeProblem ? 'The calendar could not be read. Try again in a minute.' : 'Loading…'));
+  if (missing) $('range').replaceChildren(el('p', 'free', rangeProblem ? (net === 'off' ? 'Offline: Haven saved only today and tomorrow. The rest shows when you are online.' : 'The calendar could not be read. Try again in a minute.') : 'Loading…'));
   else if (shown === 'month') $('range').replaceChildren(...month(days));
   else if (shown === 'day') $('range').replaceChildren(el('h2', '', nameOf(days[0])), dayList(days[0], days[0].date < todayDate() ? 'What was planned' : 'What is planned'));
   else $('range').replaceChildren(el('h2', '', at ? `${days[0].date_text} to ${days[6].date_text}` : 'The next 7 days'), ...days.map((d) => dayList(d, nameOf(d))));
@@ -205,6 +245,8 @@ function draw() {
   const way = sign.event && sign.kind !== 'done' ? wayOf(sign.event) : { label: null };
   $('way').replaceChildren(...(way.label ? [el('span', `badge ${way.kind}`, way.label), sign.event.elevator_alert && alertBox(sign.event.elevator_alert)].filter(Boolean) : []));
 
+  $('offline').hidden = net === 'on';
+  $('offline').textContent = net === 'off' ? offlineText(view, now(), offline.queue().length) : net === 'reading' ? `Reading the newest. This is from ${clock(view.made_at_ms, view)}.` : '';
   const problem = problemText(view.problems);
   $('problem').hidden = !problem;
   $('problem').textContent = problem ?? '';
@@ -234,7 +276,7 @@ function draw() {
   }
   $('email-problem').hidden = calendar || !view.email.problem;
   $('email-problem').textContent = view.email.problem ?? '';
-  $('email-check').hidden = calendar || !view.email.can_check;
+  $('email-check').hidden = calendar || !view.email.can_check || net === 'off';
   $('email-checked').textContent = [checking ? 'Reading your email. This can take a minute.' : view.email.checked_at_ms ? `Email last read at ${clock(view.email.checked_at_ms, view)}.` : 'Your email has not been read yet today.', checkSaid].filter(Boolean).join(' ');
   $('email-now').disabled = checking;
   $('todo').hidden = shown !== 'todo';
@@ -245,7 +287,8 @@ function draw() {
   todo.draw(view.todo, shown === 'todo' || shown === 'info');
   asks.draw(view.asks, shown === 'todo');
   nudges.draw();
-  if (shown !== 'todo') $('nudges').hidden = true;
+  notMine.draw(view.not_mine, shown === 'todo' || shown === 'info');
+  if (shown !== 'todo' || net === 'off') $('nudges').hidden = true;
   const waiting = waitingAsks(view.asks);
   $('ask-hint').hidden = shown !== 0 || waiting.length === 0;
   $('ask-hint-text').textContent = waiting.length === 1 ? `Haven asks: add ${waiting[0].title} to your calendar?` : `Haven has ${waiting.length} questions about your calendar.`;
@@ -281,7 +324,7 @@ function draw() {
     $('prepare').hidden = view.briefing.preparation.length === 0;
     $('preparation').replaceChildren(...view.briefing.preparation.map((x) => el('li', '', x)));
   }
-  $('updated').textContent = `${view.demo ? 'A made-up day, to show the design. ' : ''}Updated at ${clock(view.made_at_ms, view)}.${isOld(view.made_at_ms, now()) ? ' That is a while ago: tap Refresh.' : ''}`;
+  $('updated').textContent = `${view.demo ? 'A made-up day, to show the design. ' : ''}Updated at ${clock(view.made_at_ms, view)}.${net === 'on' && isOld(view.made_at_ms, now()) ? ' That is a while ago: tap Refresh.' : ''}`;
 }
 
 function show(which) {
@@ -289,48 +332,86 @@ function show(which) {
   $('today').hidden = which !== 'today';
 }
 
-// -> the answer, or null if the person has to sign in
+// -> the answer, or null if the person has to sign in. Throws 'offline' if Haven can't be reached at all.
 async function askHaven(query = '', change = null) {
-  const token = await session.token();
-  const r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
-    headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
-    ...(change && { method: 'POST', body: JSON.stringify(change) }),
-  });
-  if (!token || r.status === 401) { show('signin'); return null; }
-  if (!r.ok) throw new Error('not read');
-  return r.json();
+  let r = null;
+  try {
+    const token = await session.token();
+    r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
+      headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
+      signal: AbortSignal.timeout(change?.check_email ? CHECK_MS : change ? POST_MS : GET_MS),
+      ...(change && { method: 'POST', body: JSON.stringify(change) }),
+    });
+  } catch {
+    throw new Error('offline');
+  }
+  if (!r || r.status === 401) { offline.clear(); show('signin'); return null; }
+  if (!r.ok) throw Object.assign(new Error('not read'), { status: r.status });
+  return r.json().catch(() => { throw new Error('offline'); });
 }
 
-async function load() {
+// What was checked off without internet. What Haven refuses, such as something that is gone, is let go.
+async function sendQueue() {
+  for (const change of offline.queue()) {
+    try {
+      if (!(await askHaven('', change))) return;
+    } catch (error) {
+      if (!(error.status >= 400 && error.status < 500)) throw error;
+    }
+    offline.sent(change);
+  }
+}
+
+function showDay(answer) {
+  view = answer;
+  // Read again when another day is opened, or now if one is open.
+  known = new Map();
+  rangeProblem = false;
+  // Once per opening, so that it never takes the person away from another tab.
+  if (!opened && todosFirst()) shown = 'todo';
+  opened = true;
+  show('today');
+  if (['#todo', '#day'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : 'todo'; history.replaceState(null, '', location.pathname); }
+  draw();
+}
+
+// Two at once would send what waits twice.
+const load = () => (loading ??= loadNow().finally(() => { loading = null; }));
+// After a change: an answer that was already on its way could be from before it.
+const reload = async () => { await loading?.catch(() => {}); return load(); };
+async function loadNow() {
   $('refresh').disabled = true;
+  tried = Date.now();
+  changedSince = [];
   try {
     if (!CONFIG) {
-      view = await (await fetch('demo.json')).json();
       demoStart = Date.now();
+      showDay(await (await fetch('demo.json')).json());
     } else {
+      // The saved day at once, then the new one
+      const saved = view ? null : offline.day(Date.now());
+      if (saved) { net = 'reading'; showDay(saved); if (view.money_on) money.open(true); }
+      await sendQueue();
       const answer = await askHaven();
       if (!answer) return;
-      view = answer;
+      net = 'on';
+      offline.keepDay(answer);
+      showDay(withQueue(answer, [...changedSince, ...offline.queue()]));
     }
-    // Read again when another day is opened, or now if one is open.
-    known = new Map();
-    rangeProblem = false;
     loadRange();
-    // Once per opening, so that it never takes the person away from another tab.
-    if (!opened && todosFirst()) shown = 'todo';
-    opened = true;
-    show('today');
-    if (['#todo', '#day'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : 'todo'; history.replaceState(null, '', location.pathname); }
-    draw();
     if (view.money_on) money.open();
     nudges.start();
-  } catch {
+  } catch (error) {
     show('today');
+    const isOffline = error.message === 'offline';
     // What was there stays, with its own time next to it.
+    if (CONFIG) view = offline.day(Date.now()) ?? view;
+    net = view && isOffline ? 'off' : 'on';
     if (view) draw();
     else $('big').textContent = 'Not available';
+    if (view && isOffline) return;
     $('problem').hidden = false;
-    $('problem').textContent = 'Haven could not be reached. Try again in a minute.';
+    $('problem').textContent = isOffline ? 'You are offline. Haven saves your day on this device once it was opened with internet.' : 'Haven could not be reached. Try again in a minute.';
   } finally {
     $('refresh').disabled = false;
   }
@@ -346,9 +427,9 @@ async function checkNow() {
     const answer = CONFIG ? await askHaven('', { check_email: true }) : { result: 'read', emails: 0 };
     if (!answer) return;
     said = checkText(answer);
-    if (CONFIG) await load(); else view.email.checked_at_ms = now();
-  } catch {
-    said = checkText({});
+    if (CONFIG) await reload(); else view.email.checked_at_ms = now();
+  } catch (error) {
+    said = checkText({ result: error.message === 'offline' ? 'offline' : null });
   } finally {
     checking = false;
   }
@@ -394,7 +475,7 @@ $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
@@ -429,6 +510,8 @@ $('code-form').addEventListener('submit', (e) => {
 $('other-email').addEventListener('click', () => step(false));
 
 // The countdown moves on by itself; coming back after a while is like opening the page again.
-setInterval(() => { if (view && !$('today').hidden) draw(); }, 15_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; at = null; left = null; opened = false; load(); } });
+setInterval(() => { if (!view || $('today').hidden) return; if (net === 'off' && !document.hidden && Date.now() - tried > AGAIN_MS) load(); else draw(); }, 15_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CONFIG && view && isOld(view.made_at_ms, Date.now())) { shown = 0; when = 0; at = null; left = null; opened = false; load(); } else if (!document.hidden && CONFIG && view && net === 'off') load(); });
+addEventListener('online', () => { if (CONFIG && view && session.signedIn()) load(); });
+if (CONFIG && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* then only without the page offline */ });
 if (CONFIG && !session.signedIn()) show('signin'); else load();

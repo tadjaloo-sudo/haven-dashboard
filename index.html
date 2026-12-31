@@ -47,6 +47,7 @@
       </div>
     </header>
     <main class="wrap">
+      <p id="offline" role="status" hidden></p>
       <p id="problem" role="alert" hidden></p>
       <h2 id="tab-title" tabindex="-1" hidden></h2>
       <div id="when-row">
@@ -82,6 +83,7 @@
       <section id="soon" hidden><h2>To do in the next 7 days</h2><div id="soon-list"></div><button id="all-todos" type="button">See everything to do</button></section>
       <section id="info" aria-label="For your attention" hidden><div id="info-list"></div></section>
       <section id="money" aria-label="Money" hidden><div id="money-body"></div></section>
+      <section id="not-mine" aria-label="Emails left out" hidden><p id="not-mine-said" role="status"></p><details id="not-mine-details" class="more"><summary id="not-mine-count"></summary><p class="place">Emails for these people never show up in Haven.</p><div id="not-mine-list"></div></details></section>
       <section id="email-section" hidden><h2>Appointments from your email</h2><ul id="email-lines"></ul><p id="email-note" class="note"></p></section>
       <div id="undo" role="status" hidden><span id="undo-text">Checked off</span><button id="undo-button" type="button">Undo</button></div>
       <section id="coming" hidden><h2>Coming up</h2><div id="coming-list"></div></section>
