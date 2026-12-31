@@ -35,6 +35,16 @@ export function stepsOf(map, { from = 'home', to = 'the event' } = {}) {
   return steps;
 }
 
+// The stops of one ride, to know when to get ready -> [{ name, note, tag: 'on' | 'ready' | 'off' | null }]
+export function stopList({ via }) {
+  const last = (via?.length ?? 0) - 1;
+  if (last < 1) return [];
+  return via.map(({ name, minutes }, i) => {
+    const tag = i === 0 ? 'on' : i === last ? 'off' : i === last - 1 ? 'ready' : null;
+    return { name, tag, note: [{ on: 'Get on', ready: 'Get ready, yours is next', off: 'Get off' }[tag], i > 0 && `${minutes} min`].filter(Boolean).join(', ') };
+  });
+}
+
 // The way in Google Maps, from where the person is by then: no start is given, so
 // Google isn't told one. With a walk of stepsOf(): only that walk. -> { href, text, note }
 export function googleLink(map, step = null) {
@@ -107,9 +117,22 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     note.hidden = whole.disabled = false;
     list.replaceChildren(...steps.map((s) => {
       const points = s.ride ? s.ride.line : [s.from, s.to].filter(Boolean);
-      const b = button('', () => { aim(map, s); open?.fit?.(points); });
-      b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), s.note && el('span', 'place', s.note)));
-      return el('li', '', b);
+      const stops = s.ride ? stopList(s.ride) : [];
+      const more = stops.length ? el('span', 'stops-word', 'Show the stops') : null;
+      const under = more && el('div', 'map-stops', el('ol', '', ...stops.map((x) => el('li', x.tag ?? '', el('strong', '', x.name), x.note && el('span', 'place', x.note)))),
+        el('p', 'place', `Minutes from when you get on, by the regular timetable.${s.ride.varies ? ' Some trains stop at other stations.' : ''}`));
+      const b = button('', () => {
+        if (under) {
+          under.hidden = !under.hidden;
+          b.setAttribute('aria-expanded', String(!under.hidden));
+          more.textContent = under.hidden ? 'Show the stops' : 'Hide the stops';
+        }
+        aim(map, s);
+        open?.fit?.(points);
+      });
+      b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), s.note && el('span', 'place', s.note), more));
+      if (under) { under.hidden = true; b.setAttribute('aria-expanded', 'false'); }
+      return el('li', '', b, under);
     }));
     if (!document.body.contains(box)) document.body.append(box);
     box.showModal();
@@ -139,7 +162,7 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     mine.view = view;
     // The compass shows where north is; a tap on it puts north at the top again.
     view.addControl(new lib.NavigationControl(), 'top-right');
-    mine.fit = (points) => view.fitBounds(boundsOf(points), { padding: ROOM, maxZoom: 17, animate: !calm, bearing: view.getBearing() });
+    mine.fit = (points) => view.resize().fitBounds(boundsOf(points), { padding: ROOM, maxZoom: 17, animate: !calm, bearing: view.getBearing() });
     const straight = lines.some((l) => l.straight);
     const said = straight ? 'A dotted straight line means Haven could not work out the streets.' : '';
     let added = false;
@@ -153,6 +176,11 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
         const layout = { 'line-cap': 'round', 'line-join': 'round' };
         if (l.ride) view.addLayer({ id: `${id}-edge`, type: 'line', source: id, layout, paint: { 'line-color': dark ? '#000000' : '#ffffff', 'line-width': 11 } });
         view.addLayer({ id, type: 'line', source: id, layout, paint });
+        const between = l.ride?.via?.slice(1, -1) ?? [];
+        if (between.length) {
+          view.addSource(`${id}-stops`, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'MultiPoint', coordinates: flip(between.map((s) => s.at)) } } });
+          view.addLayer({ id: `${id}-stops`, type: 'circle', source: `${id}-stops`, paint: { 'circle-radius': 4, 'circle-color': '#ffffff', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#111111' } });
+        }
       });
       note.textContent = said;
       note.hidden = !said;

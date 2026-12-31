@@ -179,6 +179,17 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .map-whole { position: absolute; z-index: 2; top: 10px; left: 10px; background: var(--bg); }
 .map-area { position: absolute; inset: 0; color: #111; font: 14px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif; }
 .map-foot { flex: 0 1 auto; max-height: 38%; overflow-y: auto; padding: 10px 16px max(12px, env(safe-area-inset-bottom)); }
+.stops-word { display: block; font-size: 14px; text-decoration: underline; }
+.map-foot:has([aria-expanded="true"]) { max-height: 58%; }
+.map-stops { padding: 0 0 12px 54px; }
+.map-stops[hidden] { display: none; }
+.map-stops ol { list-style: none; margin: 0 0 8px; border-left: 3px solid var(--rule); }
+.map-stops li { position: relative; padding: 5px 0 5px 16px; }
+.map-stops li::before { content: ""; position: absolute; left: -7px; top: 11px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); box-sizing: border-box; }
+.map-stops li:not([class]) strong, .map-stops li[class=""] strong { font-weight: 400; }
+.map-stops .on::before, .map-stops .off::before { background: var(--ink); }
+.map-stops .ready { background: #fccc0a; color: #111; }
+.map-stops .ready .place { color: #111; }
 .map-google { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
 .map-google[hidden] { display: none; }
 .map-google .place { font-size: 14px; }
