@@ -1,7 +1,8 @@
 // The Money page (D76): what the emails say was paid, by month, next to the
 // person's own budget. Every sum is made here by code, in whole cents.
 
-import { ADVICE_NOTE, adviceText, advise } from './advice.mjs';
+import { ADVICE_NOTE, PAYDAYS, adviceText, advise } from './advice.mjs';
+import { newestShares, shareText, withShares } from './shares.mjs';
 import { emailButtons, readAmount } from './todo.mjs';
 
 export const dollars = (cents, currency = '$') => `${cents < 0 ? '-' : ''}${currency}${Math.floor(Math.abs(cents) / 100).toLocaleString('en-US')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`;
@@ -56,7 +57,7 @@ export function budgetSigns(data) {
 // load(): asks Haven -> the answer of moneyView(). save(change): keeps a budget or a type, or throws.
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
 export function createMoney({ $, el, load, save, changed = () => {}, account = () => null }) {
-  let data = null, problem = false, busy = false, month = null, editing = null, planning = null, said = '';
+  let data = null, problem = false, busy = false, month = null, editing = null, planning = null, sharing = null, said = '';
   const opened = new Set();
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -91,8 +92,8 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
   }
   const payment = (p) => el('li', `payment${p.refund ? ' back' : ''}`,
     el('p', 'money-row', el('strong', '', p.name), el('span', '', dollars(p.cents, p.currency))),
-    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && 'You said it is paid', p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
-    el('div', 'money-tools', !p.card && typeOf(p), emailButtons(el, { id: p.email, title: p.name, account: account() })));
+    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && 'You said it is paid', p.whole && (p.share === 'off' ? `Not counted: ${dollars(p.whole)}` : p.cents === 0 ? `Someone else's part: ${dollars(p.whole)}` : p.cents === p.whole ? 'Your share' : `Your share of ${dollars(p.whole)}`), p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
+    el('div', 'money-tools', !p.card && typeOf(p), !p.card && !p.refund && button('quiet', p.whole ? 'Change share' : 'Shared or not mine?', () => startShare(p.name, p.whole ?? p.cents)), emailButtons(el, { id: p.email, title: p.name, account: account() })));
   function group(id, name, total, items, budget = null) {
     const row = el('span', 'money-row', el('span', '', name), el('span', '', total));
     if (!items.length) return el('div', 'money-group empty', row, budget && bar(budget));
@@ -103,7 +104,7 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
   }
   const bill = (b) => el('li', 'payment',
     el('p', 'money-row', el('strong', '', b.name), el('span', '', b.cents === null ? 'No amount' : dollars(b.cents, b.currency))),
-    el('p', b.late && !b.looks_paid ? 'overdue' : 'place', `${b.due}${b.card && b.minimum ? `. At least ${dollars(b.minimum)}` : ''}${b.looks_paid ? '. A receipt came, so it is not in this total' : b.late ? ', overdue. Not confirmed as paid' : ''}`));
+    el('p', b.late && !b.looks_paid ? 'overdue' : 'place', `${b.whole && b.whole !== b.cents ? `Your share of ${dollars(b.whole)}. ` : ''}${b.due}${b.card && b.minimum ? `. At least ${dollars(b.minimum)}` : ''}${b.looks_paid ? '. A receipt came, so it is not in this total' : b.late ? ', overdue. Not confirmed as paid' : ''}`));
 
   // The budget box: one amount for the whole month, and one for each type if wanted
   function budgetBox() {
@@ -136,22 +137,60 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
   }
 
   // Income, saving and old card balances, as the person types them in. Then what could be spent.
-  const FIELDS = [['income', 'What you take home in a month', 'After taxes, everyone\'s pay that covers these costs.'], ['debt', 'Extra to pay off old card balances', 'Only if you still owe from earlier months.'], ['save', 'What you want to save', 'Leave it empty and Haven aims for 20%.']];
+  const FIELDS = [['income', 'What you take home each time you are paid', 'After taxes. Only your own pay if only your part of shared bills counts here.'], ['debt', 'Extra each month for old card balances', 'Only if you still owe from earlier months.']];
+  const PAID = [['week', 'Every week'], ['two_weeks', 'Every 2 weeks'], ['twice_a_month', 'Twice a month'], ['month', 'Once a month']];
+  // Only names to start with. A line without an amount isn't kept.
+  const FIRST_POTS = ['Regular savings', 'Travel savings', '529 for college', 'Business savings', 'Goodies savings'];
+  function startPlan() {
+    const p = data.plan, every = p?.every ?? 'two_weeks';
+    const pots = p?.savings?.length ? p.savings : p?.save ? [{ name: 'Savings', cents: Math.round(p.save / PAYDAYS[every]), for: null }] : [];
+    planning = { income: plainAmount(p?.income), debt: plainAmount(p?.debt), every, pots: pots.length ? pots.map((s) => ({ name: s.name, amount: plainAmount(s.cents), for: s.for ?? '' })) : FIRST_POTS.map((name) => ({ name, amount: '', for: name.startsWith('Travel') ? 'travel' : '' })) };
+    said = '';
+    draw();
+    $('plan-income').focus();
+  }
+  function potFields() {
+    const small = (pot, id, name, input, onChange, event = 'input') => { input.id = id; input.setAttribute('aria-label', name); input.addEventListener(event, () => onChange(input.value)); return input; };
+    return [el('h3', '', 'Your savings'), el('p', 'place', 'How much goes to each one every time you are paid. Leave out what is taken from your pay before you get it.'),
+      ...planning.pots.map((pot, i) => {
+        const what = pot.name || `Savings ${i + 1}`;
+        const name = small(pot, `pot-name-${i}`, 'Name', Object.assign(el('input'), { value: pot.name, autocomplete: 'off', placeholder: 'Name' }), (v) => { pot.name = v; });
+        const amount = small(pot, `pot-amount-${i}`, `${what}: amount each payday`, Object.assign(el('input'), { value: pot.amount, inputMode: 'decimal', autocomplete: 'off', placeholder: '0' }), (v) => { pot.amount = v; });
+        const use = el('select', '', ...[['', 'Stays saved'], ...Object.entries(data.categories).map(([id, text]) => [id, `To spend on: ${text}`])].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
+        small(pot, `pot-for-${i}`, `${what}: what it is for`, use, (v) => { pot.for = v; }, 'change');
+        use.value = pot.for;
+        const away = button('quiet', 'Remove', () => { planning.pots.splice(i, 1); draw(); $('pot-add').focus(); });
+        away.setAttribute('aria-label', `Remove ${what}`);
+        return el('div', 'pot', name, el('span', '', '$'), amount, use, away);
+      }),
+      ...(planning.pots.length < 12 ? [(() => { const b = button('', 'Add another', () => { planning.pots.push({ name: '', amount: '', for: '' }); draw(); $(`pot-name-${planning.pots.length - 1}`).focus(); }); b.id = 'pot-add'; return el('div', 'add', b); })()] : []),
+      el('p', 'place', 'If you leave them all empty, Haven aims to save 20%.')];
+  }
+  function payday() {
+    const select = el('select', '', ...PAID.map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; })), label = el('label', '', 'How often are you paid?');
+    Object.assign(select, { id: 'plan-every', value: planning.every });
+    label.htmlFor = select.id;
+    select.addEventListener('change', () => { planning.every = select.value; });
+    return el('div', 'share-field', label, select);
+  }
   function planForm() {
-    const form = el('form', 'budget-form', el('h3', '', 'Your month'), ...FIELDS.flatMap(([id, name, hint]) => {
+    const form = el('form', 'budget-form', el('h3', '', 'Your pay'), ...FIELDS.flatMap(([id, name, hint]) => {
       const input = el('input'), label = el('label', '', name);
       Object.assign(input, { id: `plan-${id}`, inputMode: 'decimal', value: planning[id], placeholder: id === 'income' ? '' : 'Optional', autocomplete: 'off' });
       input.addEventListener('input', () => { planning[id] = input.value; });
       label.htmlFor = input.id;
-      return [el('div', 'budget-field', label, el('span', '', '$'), input), el('p', 'place', hint)];
+      return [el('div', 'budget-field', label, el('span', '', '$'), input), el('p', 'place', hint), ...(id === 'income' ? [payday(), ...potFields()] : [])];
     }), el('p', 'place', 'Only you can see this. It is not in any email or notification.'),
     el('div', 'actions', el('button', '', 'Save'), button('quiet', 'Cancel', () => { planning = null; said = ''; draw(); }), data.plan && button('quiet', 'Delete', () => keepPlan(null))));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const read = Object.fromEntries(FIELDS.map(([id]) => [id, readAmount(planning[id], id === 'income' ? 100 : 0)]));
       const wrong = FIELDS.find(([id]) => read[id] === undefined || (id === 'income' && read[id] === null));
-      if (wrong) { said = wrong[0] === 'income' ? 'Write what you take home, such as 4,200.' : 'Write an amount such as 150, or leave it empty.'; draw(); $(`plan-${wrong[0]}`).focus(); return; }
-      keepPlan(read);
+      if (wrong) { said = wrong[0] === 'income' ? 'Write what you take home, such as 2,100.' : 'Write an amount such as 150, or leave it empty.'; draw(); $(`plan-${wrong[0]}`).focus(); return; }
+      const pots = planning.pots.map((s, i) => ({ i, name: s.name.trim(), cents: readAmount(s.amount), for: s.for || null })).filter((s) => s.cents !== null);
+      const bad = pots.find((s) => s.cents === undefined || !s.name);
+      if (bad) { said = bad.name ? 'Write an amount of $1 or more, such as 150, or leave it empty.' : 'Give this one a name.'; draw(); $(`pot-${bad.name ? 'amount' : 'name'}-${bad.i}`).focus(); return; }
+      keepPlan({ ...read, save: null, every: planning.every, savings: pots.map(({ i, ...s }) => s) });
     });
     return form;
   }
@@ -172,11 +211,20 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
     $('money-said').scrollIntoView({ block: 'center' });
     try { await save({ budgets: next }); } catch { data.budgets = before; said = 'The budget could not be saved. Try again in a minute.'; draw(); changed(); }
   }
+  // What goes to savings on each payday, and whether that fits
+  function setAside(a) {
+    const whole = (cents) => dollars(Math.round(cents / 100) * 100).replace(/\.00$/, ''), paid = data.plan.savings.reduce((n, s) => n + s.cents, 0);
+    const often = { week: 'every week', two_weeks: 'every 2 weeks', twice_a_month: 'twice a month', month: 'once a month' }[data.plan.every];
+    return [el('h3', '', 'Set aside each payday'), el('ul', 'payments', ...a.pots.map((s) => el('li', 'payment', el('p', 'money-row', el('strong', '', s.name), el('span', '', dollars(s.cents))), s.for && el('p', 'place', `Pays for ${data.categories[s.for]} later`)))),
+      el('p', 'money-row', el('strong', '', 'In all'), el('strong', '', dollars(paid))),
+      el('p', 'place', `Paid ${often}: about ${whole(a.goal)} a month.`),
+      ...(a.save < a.goal - 100 ? [el('p', 'hint', `That is about ${whole(a.goal - Math.max(0, a.save))} a month more than fits next to your bills and spending. Save less, or trim more.`)] : [])];
+  }
   function planPart() {
-    const start = (text) => button('', text, () => { planning = Object.fromEntries(FIELDS.map(([id]) => [id, data.plan?.[id] != null ? dollars(data.plan[id]).slice(1).replace(/\.00$/, '') : ''])); said = ''; draw(); $('plan-income').focus(); });
+    const start = (text) => button('', text, startPlan);
     if (planning) return [planForm()];
-    if (!data.plan) return [el('p', '', 'Tell Haven what you take home in a month, and it works out what you could spend on each type and still have something left.'), el('div', 'actions', start('Add my income'))];
-    const a = advise(data, data.plan);
+    if (!data.plan) return [el('p', '', 'Tell Haven what you take home and what you save, and it works out what you could spend on each type and still have something left.'), el('div', 'actions', start('Add my income'))];
+    const a = advise(withShares(data), data.plan);
     if (!a) return [el('p', '', 'Haven needs one whole month of payments first.'), el('div', 'actions', start('Change'))];
     const t = adviceText(a, dollars), words = { ok: 'Fits', near: 'A little high', over: 'Too high' };
     const table = el('table', 'plan', el('thead', '', el('tr', '', ...['Type', 'Usually', 'Could be'].map((h) => el('th', '', h)))),
@@ -184,28 +232,96 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
     return [
       el('p', `state ${a.level}`, el('strong', '', t.state), t.line),
       el('ul', 'tips', ...t.tips.map((x) => el('li', '', x))), table,
+      ...(a.pots.length ? setAside(a) : []),
       el('p', '', `With this plan about ${dollars(Math.max(0, Math.round(a.save / 100) * 100)).replace(/\.00$/, '')} is left to save each month${a.debt ? `, after about ${dollars(Math.round(a.debt / 100) * 100).replace(/\.00$/, '')} extra for credit cards` : ''}.`),
       a.cards > 0 && el('p', 'place', `About ${dollars(Math.round(a.cards / 100) * 100).replace(/\.00$/, '')} a month goes to credit cards. ${a.unseen ? `That is ${dollars(Math.round(a.unseen / 100) * 100).replace(/\.00$/, '')} more than Haven can see purchases for: store purchases, interest or old balances. The plan counts that part.` : 'It isn\'t added here, because what you bought with them is.'}`),
       el('div', 'actions', button('go', 'Use this as my budget', () => useAdvice(a)), start('Change my numbers')),
       el('p', 'note', t.rule), el('p', 'note', ADVICE_NOTE)].filter(Boolean);
   }
 
+  // The person's part of a shared bill (D80)
+  const plainAmount = (cents) => (cents == null ? '' : dollars(cents).slice(1).replace(/\.00$/, ''));
+  function startShare(name = '', whole = null) {
+    const old = newestShares(data.shares ?? []).find((s) => ` ${key(name)} `.includes(` ${s.key} `));
+    sharing = old && old.mode !== 'all' ? { name: old.name, mode: old.mode, cents: plainAmount(old.cents), total: plainAmount(old.total), percent: String(old.percent ?? 50), every: old.every ?? 'month', from: data.today, known: true }
+      : { name, mode: 'percent', cents: '', total: plainAmount(whole), percent: '50', every: 'month', from: `${data.today.slice(0, 7)}-01`, known: Boolean(name) };
+    said = '';
+    draw();
+    $('share-form').scrollIntoView({ block: 'center' });
+    $(sharing.known ? 'share-mode' : 'share-name').focus();
+  }
+  const SHARE_MODES = [['percent', 'I pay a part, in percent'], ['fixed', 'I pay a fixed amount'], ['off', 'Not mine: stop counting it'], ['all', 'I pay all of it']];
+  function shareForm() {
+    const line = (id, name, sign, extra = {}) => {
+      const input = el('input'), label = el('label', '', name);
+      Object.assign(input, { id: `share-${id}`, value: sharing[id], autocomplete: 'off', ...extra });
+      input.addEventListener('input', () => { sharing[id] = input.value; });
+      label.htmlFor = input.id;
+      return el('div', 'budget-field', label, el('span', '', sign), input);
+    };
+    const choose = (id, name, options) => {
+      const select = el('select', '', ...options.map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; })), label = el('label', '', name);
+      Object.assign(select, { id: `share-${id}`, value: sharing[id] });
+      label.htmlFor = select.id;
+      select.addEventListener('change', () => { sharing[id] = select.value; draw(); $(`share-${id}`).focus(); });
+      return el('div', 'share-field', label, select);
+    };
+    const number = { inputMode: 'decimal' };
+    const form = el('form', 'budget-form', el('h3', '', 'Your share'), line('name', 'Company, as in its emails', '', { inputMode: 'text' }), choose('mode', 'What do you pay?', SHARE_MODES),
+      ...(sharing.mode === 'percent' ? [line('percent', 'Your part', '%', { inputMode: 'numeric' })] : []),
+      ...(sharing.mode === 'fixed' ? [line('cents', 'Your part', '$', number), line('total', 'The whole bill', '$', { ...number, placeholder: 'Optional' }), choose('every', 'How often?', [['week', 'Every week'], ['month', 'Every month']]), el('p', 'place', 'With the whole bill, Haven tells you when it changes.')] : []),
+      line('from', 'From this day on', '', { type: 'date' }), el('p', 'place', 'Earlier payments stay as they are.'),
+      el('div', 'actions', el('button', '', 'Save'), button('quiet', 'Cancel', () => { sharing = null; said = ''; draw(); })));
+    form.id = 'share-form';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const percent = Number(sharing.percent), fixed = sharing.mode === 'fixed', cents = fixed ? readAmount(sharing.cents) : null, total = fixed ? readAmount(sharing.total) : null;
+      const wrong = key(sharing.name).length < 2 ? ['name', 'Write the name of the company.'] : sharing.mode === 'percent' && !(Number.isInteger(percent) && percent >= 1 && percent <= 99) ? ['percent', 'Write a whole number from 1 to 99.']
+        : fixed && !cents ? ['cents', 'Write your part, such as 120 or 85.50.'] : fixed && (total === undefined || (total !== null && total < cents)) ? ['total', 'The whole bill can\'t be less than your part. Leave it empty if you don\'t know it.'] : !sharing.from ? ['from', 'Pick a day.'] : null;
+      if (wrong) { said = wrong[1]; draw(); $(`share-${wrong[0]}`).focus(); return; }
+      keepShare({ name: sharing.name.trim(), from: sharing.from, mode: sharing.mode, cents, total, percent: sharing.mode === 'percent' ? percent : null, every: fixed ? sharing.every : null });
+    });
+    return form;
+  }
+  async function keepShare(share) {
+    const before = data.shares, kept = sharing, next = { ...share, key: key(share.name) };
+    data.shares = [...(before ?? []).filter((s) => !(s.key === next.key && s.from === next.from)), next];
+    sharing = null;
+    said = `Saved: ${share.name}. ${shareText(next)}.`;
+    draw();
+    changed();
+    $('money-said').scrollIntoView({ block: 'center' });
+    try { await save({ share }); } catch { data.shares = before; sharing = kept; said = 'That could not be saved. Try again in a minute.'; draw(); changed(); }
+  }
+  function sharePart(shown) {
+    const list = newestShares(data.shares ?? []).filter((s) => s.mode !== 'all');
+    return [el('h2', '', 'Shared bills'),
+      ...(list.length ? [el('ul', 'payments', ...list.map((s) => el('li', 'payment', el('p', '', el('strong', '', s.name)), el('p', 'place', `${shareText(s)}${s.from > data.today ? `, from ${s.from.slice(5)}-${s.from.slice(0, 4)}` : ''}`), button('quiet', 'Change', () => startShare(s.name)))))] : [el('p', '', 'Does someone else pay part of a bill? Then only your part counts.')]),
+      sharing ? shareForm() : el('div', 'actions', button('', 'Add a shared bill', () => startShare()))];
+  }
+  // A new amount is never assumed to be split the same way.
+  const shareAsk = ({ share, whole, day }) => el('div', 'hint', `${share.name}: ${dollars(whole)}, not the usual ${dollars(share.total)}. Is your share still ${dollars(share.cents)}?`,
+    button('', 'Yes, still the same', () => { const { key: k, ...same } = share; keepShare({ ...same, total: whole, from: day }); }),
+    button('', 'No, change it', () => { startShare(share.name); sharing.total = plainAmount(whole); sharing.from = day; draw(); $('share-cents').focus(); }));
+
   function draw() {
+    const shown = data && withShares(data);
     if (!data) { $('money-body').replaceChildren(el('p', 'free', problem ? 'The payments could not be read. Try again in a minute.' : 'Loading…')); return; }
-    const months = monthsOf(data);
-    const m = monthOf(data, months.includes(month) ? month : months[0]), at = months.indexOf(m.month);
+    const months = monthsOf(shown);
+    const m = monthOf(shown, months.includes(month) ? month : months[0]), at = months.indexOf(m.month);
     const go = (i, id) => { month = months[i]; opened.clear(); said = ''; draw(); ($(id)?.disabled ? $('money-month') : $(id)).focus(); };
     const select = el('select', '', ...months.map((x) => { const o = el('option', '', titleOf(x)); o.value = x; return o; }));
     Object.assign(select, { id: 'money-month', value: m.month });
     select.setAttribute('aria-label', 'Month');
     select.addEventListener('change', () => go(months.indexOf(select.value), 'money-month'));
     const arrow = (id, text, label, i) => { const b = button('arrow', text, () => go(i, id)); b.id = id; b.disabled = !months[i]; b.setAttribute('aria-label', label); return b; };
-    const toPay = data.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
+    const toPay = shown.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
     const status = el('p', 'place', said);
     status.setAttribute('role', 'status');
     status.id = 'money-said';
     $('money-body').replaceChildren(
       el('div', 'stepper', arrow('money-back', '\u2039', 'Month before', at + 1), select, arrow('money-ahead', '\u203a', 'Month after', at - 1)),
+      ...(m.current && !sharing ? shown.share_asks.map(shareAsk) : []),
       el('p', 'money-total', dollars(m.total)),
       el('p', 'place', m.current ? 'Paid so far this month, by email' : 'Paid that month, by email'),
       ...(m.budget ? [bar(m.budget)] : []),
@@ -215,28 +331,29 @@ export function createMoney({ $, el, load, save, changed = () => {}, account = (
       ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : []),
       ...(m.cards.by.length || m.cards.budget ? [el('h2', '', 'Paid to credit cards'), el('p', 'place', 'Not in the total above: what you bought with them counts there.'), el('p', 'money-row', el('strong', '', 'All cards'), el('strong', '', dollars(m.cards.cents))), ...(m.cards.budget ? [bar(m.cards.budget)] : []), ...m.cards.by.map((c) => group(`${m.month}card${c.name}`, c.name, dollars(c.cents), c.items))] : []),
       ...(m.current ? [
+        ...sharePart(shown),
         el('h2', '', 'Your plan'), ...planPart(),
         el('h2', '', 'Still to pay'),
-        ...(data.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...data.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
-        ...(data.every_month.length ? [el('h2', '', 'Comes every month'), el('ul', 'payments', ...data.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))] : []),
+        ...(shown.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...shown.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
+        ...(shown.every_month.length ? [el('h2', '', 'Comes every month'), el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))] : []),
       ] : []),
       el('p', 'note', data.note));
   }
   return {
     draw,
-    signs: () => budgetSigns(data),
+    signs: () => { const shown = data && withShares(data); return [...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
     // While a budget is being typed, nothing is read or drawn over it.
     async open() {
-      if (editing || planning) return;
+      if (editing || planning || sharing) return;
       draw();
       if (busy) return;
       busy = true;
       problem = false;
       try { data = await load() ?? data; } catch { problem = true; }
       busy = false;
-      if (!editing && !planning) draw();
+      if (!editing && !planning && !sharing) draw();
       changed();
     },
-    forget() { data = null; month = null; editing = null; planning = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
+    forget() { data = null; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
   };
 }

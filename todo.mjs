@@ -176,7 +176,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       Object.assign(input, { id: 'paid-amount', inputMode: 'decimal', autocomplete: 'off', value: typed });
       input.addEventListener('input', () => { typed = input.value; });
     }
-    const label = el('label', '', 'How much did you pay?');
+    const label = el('label', '', thing.shared ? 'How much was your share?' : 'How much did you pay?');
     label.htmlFor = 'paid-amount';
     const yes = button('go', 'Yes, paid', () => {
       const cents = asks ? readAmount(typed) : undefined;
@@ -184,8 +184,8 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       set(thing, true, true, cents);
     });
     yes.dataset.paid = thing.id;
-    return el('div', 'ask-paid', el('p', 'title', 'Did you pay it?'),
-      asks ? el('div', 'field', label, el('span', 'with-sign', '$', input), wrong) : el('p', 'place', `Yes adds ${thing.amount} to this month in Money, if its receipt isn't there already.`),
+    return el('div', 'ask-paid', el('p', 'title', thing.shared ? 'Did you pay your share?' : 'Did you pay it?'),
+      asks ? el('div', 'field', label, el('span', 'with-sign', '$', input), wrong) : el('p', 'place', `Yes adds ${thing.your_share ? `your share, ${thing.your_share},` : thing.amount} to this month in Money, if its receipt isn't there already.`),
       thing.card && el('p', 'place', 'It goes under Credit cards, not under spending: what you bought with the card counts already.'),
       el('div', 'actions', yes, button('', 'Not yet', () => { asking = null; changed(); document.querySelector(`[data-tick="${CSS.escape(thing.id)}"]`)?.focus(); }), button('', 'Take it off, don\'t count it', () => set(thing, true, false))));
   }
