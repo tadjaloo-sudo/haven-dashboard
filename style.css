@@ -213,5 +213,10 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .pin-name[data-side="above"] { bottom: calc(50% + 12px); left: 50%; transform: translateX(-50%); }
 .pin-name[data-side="below"] { top: calc(50% + 12px); left: 50%; transform: translateX(-50%); }
 .pin-name[data-side="none"] { visibility: hidden; }
-.map-area details summary { min-height: 0; padding: 0; }
-.map-area details summary::after { content: none; }
+.map-credit { position: absolute; z-index: 2; right: 0; bottom: 0; max-width: 100%; font-size: 12px; background: rgb(255 255 255 / 0.8); color: #111; border-top-left-radius: 6px; }
+.map-credit summary { min-height: 0; padding: 7px 10px; font-weight: 400; text-align: end; cursor: pointer; list-style: none; }
+.map-credit summary::after { content: none; }
+.map-credit summary::-webkit-details-marker { display: none; }
+.map-credit p { margin: 0; padding: 0 10px 8px; color: #111; }
+.map-credit a { color: inherit; }
+.pin.walk { width: 0; height: 0; border: 0; background: none; }

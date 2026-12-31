@@ -14,14 +14,18 @@ const ROOM = { top: 84, bottom: 56, left: 44, right: 56 }; // for the buttons an
 const flip = (line) => line.map(([lat, lon]) => [lon, lat]); // the map wants them the other way round
 export const boundsOf = (points) => [[Math.min(...points.map((p) => p[1])), Math.min(...points.map((p) => p[0]))], [Math.max(...points.map((p) => p[1])), Math.max(...points.map((p) => p[0]))]];
 const about = (minutes) => (minutes ? `about ${minutes} min` : null);
+// Metres a minute on foot, the same as for the routes (src/transit/directions.mjs)
+export const PACE = { stepFree: 55, any: 70 };
+export const walkMinutes = (length, stepFree) => Math.max(1, Math.round(length / (stepFree ? PACE.stepFree : PACE.any)));
 const freeText = (stop) => (stop.step_free ? 'step-free' : 'NOT step-free');
 
 // The route in steps, as listed under the map and drawn on it.
-// -> [{ kind: 'walk' | 'ride', text, note, from, to (points or null), ride? }]
+// -> [{ kind: 'walk' | 'ride', text, note, from, to (points or null), ride?, minutes? }]
+// A walk without minutes gets them once it is worked out (minutes: null); a change of trains has none.
 export function stepsOf(map, { from = 'home', to = 'the event' } = {}) {
   const { rides, walks } = map;
-  if (rides.length === 0) return [{ kind: 'walk', text: `Walk to ${to}`, note: about(walks[0]), from: map.from, to: map.to }];
-  const steps = [{ kind: 'walk', text: `Walk from ${from} to ${rides[0].from.name}`, note: [about(walks[0]), !map.from && 'not drawn'].filter(Boolean).join(', '), from: map.from, to: rides[0].from.at }];
+  if (rides.length === 0) return [{ kind: 'walk', text: `Walk to ${to}`, note: about(walks[0]), minutes: walks[0] ?? null, from: map.from, to: map.to }];
+  const steps = [{ kind: 'walk', text: `Walk from ${from} to ${rides[0].from.name}`, note: [about(walks[0]), !map.from && 'not drawn'].filter(Boolean).join(', '), minutes: walks[0] ?? null, from: map.from, to: rides[0].from.at }];
   rides.forEach((ride, i) => {
     const before = rides[i - 1];
     if (before && metres(before.to.at, ride.from.at) > SAME_PLACE) steps.push({ kind: 'walk', text: `Change to ${ride.from.name}`, note: null, from: before.to.at, to: ride.from.at });
@@ -31,7 +35,7 @@ export function stepsOf(map, { from = 'home', to = 'the event' } = {}) {
     });
   });
   const last = rides.at(-1).to;
-  steps.push({ kind: 'walk', text: `Walk from ${last.name} to ${to}`, note: [about(walks[1]), !map.to && 'not drawn'].filter(Boolean).join(', '), from: last.at, to: map.to });
+  steps.push({ kind: 'walk', text: `Walk from ${last.name} to ${to}`, note: [about(walks[1]), !map.to && 'not drawn'].filter(Boolean).join(', '), minutes: walks[1] ?? null, from: last.at, to: map.to });
   return steps;
 }
 
@@ -59,11 +63,22 @@ export function googleLink(map, step = null) {
   };
 }
 
+// The point halfway along a line
+export function middleOf(line) {
+  let left = line.slice(1).reduce((sum, p, i) => sum + metres(line[i], p), 0) / 2;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]], long = metres(a, b);
+    if (long > 0 && left <= long) return [a[0] + (b[0] - a[0]) * (left / long), a[1] + (b[1] - a[1]) * (left / long)];
+    left -= long;
+  }
+  return line.at(-1);
+}
+
 // Where the name beside each pin goes, so that no name covers another one.
 // spots: [{ x, y, width, height }], the first ones first -> 'right', 'left', 'above', 'below' or null: hidden
 export function placeNames(spots, size) {
   // No name on a pin, or under the buttons and the line that says whose map it is
-  const taken = [...spots.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]), [0, 0, 150, 58], [size.width - 48, 0, size.width, 146], [0, size.height - 56, size.width, size.height]];
+  const taken = [...spots.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]), [0, 0, 150, 58], [size.width - 48, 0, size.width, 146], [size.width - 170, size.height - 34, size.width, size.height]];
   return spots.map(({ x, y, width, height }, own) => {
     const boxes = {
       right: [x + 12, y - height / 2, x + 12 + width, y + height / 2], left: [x - 12 - width, y - height / 2, x - 12, y + height / 2],
@@ -95,9 +110,13 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     google.hidden = !way;
     if (way) { link.href = way.href; link.textContent = way.text; linkNote.textContent = way.note; }
   };
+  // Whose map it is: small, always there, and more after a tap. The licence asks for it.
+  const site = (text, href) => { const a = el('a', '', text); Object.assign(a, { href, target: '_blank', rel: 'noopener noreferrer' }); return a; };
+  const credit = el('details', 'map-credit', el('summary', '', '© OpenStreetMap ⓘ'),
+    el('p', '', site('OpenFreeMap', 'https://openfreemap.org'), ' © ', site('OpenMapTiles', 'https://www.openmaptiles.org/'), ' Data from ', site('OpenStreetMap', 'https://www.openstreetmap.org/copyright')));
   const whole = button('Whole route', () => { if (!open) return; aim(open.map); open.fit?.(open.all); });
   whole.className = 'map-whole';
-  box.append(el('div', 'map-head', title, button('Close', () => box.close())), el('div', 'map-middle', area, whole), el('div', 'map-foot', note, google, list));
+  box.append(el('div', 'map-head', title, button('Close', () => box.close())), el('div', 'map-middle', area, whole, credit), el('div', 'map-foot', note, google, list));
   box.addEventListener('close', () => { open?.view?.remove(); open = null; area.replaceChildren(); });
 
   const badge = (ride) => {
@@ -114,13 +133,15 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     aim(map);
     title.textContent = words.title;
     note.textContent = 'Loading the map…';
-    note.hidden = whole.disabled = false;
+    note.hidden = whole.disabled = credit.open = false;
+    const notes = new Map();
     list.replaceChildren(...steps.map((s) => {
       const points = s.ride ? s.ride.line : [s.from, s.to].filter(Boolean);
       const stops = s.ride ? stopList(s.ride) : [];
       const more = stops.length ? el('span', 'stops-word', 'Show the stops') : null;
       const under = more && el('div', 'map-stops', el('ol', '', ...stops.map((x) => el('li', x.tag ?? '', el('strong', '', x.name), x.note && el('span', 'place', x.note)))),
         el('p', 'place', `Minutes from when you get on, by the regular timetable.${s.ride.varies ? ' Some trains stop at other stations.' : ''}`));
+      const place = el('span', 'place', s.note);
       const b = button('', () => {
         if (under) {
           under.hidden = !under.hidden;
@@ -130,7 +151,9 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
         aim(map, s);
         open?.fit?.(points);
       });
-      b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), s.note && el('span', 'place', s.note), more));
+      b.append(s.ride ? badge(s.ride) : el('span', 'dots-mark', ''), el('span', '', el('strong', '', s.text), place, more));
+      place.hidden = !s.note;
+      notes.set(s, place);
       if (under) { under.hidden = true; b.setAttribute('aria-expanded', 'false'); }
       return el('li', '', b, under);
     }));
@@ -141,7 +164,12 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
         if (s.ride) return { ...s, line: s.ride.line };
         if (!s.from || !s.to) return null;
         const way = await walkBetween(s.from, s.to, { read, stepFree: map.avoid_steps }).catch(() => null);
-        return { ...s, line: way?.line ?? [s.from, s.to], straight: !way };
+        const line = way?.line ?? [s.from, s.to];
+        if (s.minutes === undefined) return { ...s, line, straight: !way };
+        // Minutes from a saved trip or the timetable's route count; else those of the walk as drawn.
+        const minutes = s.minutes ?? walkMinutes(way?.metres ?? metres(s.from, s.to) * 1.3, map.avoid_steps);
+        if (open === mine) { notes.get(s).textContent = about(minutes); notes.get(s).hidden = false; }
+        return { ...s, line, straight: !way, minutes };
       }))]);
       if (open !== mine) return;
       draw(mine, lib, map, lines.filter(Boolean));
@@ -157,7 +185,7 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     const view = new lib.Map({
       container: area, style: styles[dark ? 'dark' : 'light'], bounds: boundsOf(mine.all), fitBoundsOptions: { padding: ROOM, maxZoom: 16 },
       minZoom: 8, maxZoom: 18, pitchWithRotate: false, touchPitch: false, // two fingers turn it, but never tilt it
-      attributionControl: { compact: true },
+      attributionControl: false, // our own, below: this one opens by itself and covers the map
     });
     mine.view = view;
     // The compass shows where north is; a tap on it puts north at the top again.
@@ -206,6 +234,8 @@ export function createRouteMap({ el, load, read, styles = STYLES }) {
     }
     if (map.from) pin(map.from, 'end', el('span', 'pin-name', 'Start'));
     if (map.to) pin(map.to, 'end', el('span', 'pin-name', 'End'));
+    // Last, so that the names of places come first where there is little room
+    for (const l of lines) if (!l.ride && l.minutes) pin(middleOf(l.line), 'walk', el('span', 'pin-name', `${l.minutes} min walk`));
     const tidy = () => {
       const size = { width: area.clientWidth, height: area.clientHeight };
       const spots = names.map(({ at, width, height }) => ({ ...view.project([at[1], at[0]]), width, height }));
