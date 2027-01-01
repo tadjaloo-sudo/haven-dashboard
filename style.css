@@ -199,6 +199,18 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .payment.back .money-row > :last-child { color: var(--free); }
 #money .overdue { font-weight: 700; }
 
+/* The whole picture, and parts that fold to one line (D89) */
+#money .money-row.sum { border-top: 2px solid var(--ink); margin-top: 6px; padding-top: 6px; font-size: 19px; }
+.more.part { border-top: 2px solid var(--rule); margin-top: 0; }
+.more.part > summary { margin-top: 0; padding: 14px 0; flex-wrap: nowrap; font-size: 18px; }
+.money-group .two-lines { display: block; }
+.two-lines .place { display: block; font-weight: 400; }
+#money .months, #money .looks { list-style: none; padding: 0; margin: 4px 0 12px; }
+.months li { margin: 0 0 12px; }
+.looks li { margin: 0; padding: 10px 0 10px 14px; border-left: 5px solid var(--stairs); margin-bottom: 10px; }
+.looks li.little, .looks li.repeat { border-color: #d99a00; }
+.looks li.room { border-color: var(--free); }
+
 /* The map of a route (D72) */
 .show-map { margin-top: 10px; }
 .route-map { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow: hidden; }

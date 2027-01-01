@@ -27,11 +27,19 @@ export function todoSign(todos) {
 // Elevators that are out on the trips still ahead (D74), above everything else of the day
 export const elevatorSigns = (day, now) => day.events.filter((e) => e.elevator_alert && !e.covered && e.start_ms > now).map((e) => e.elevator_alert);
 
+// "Leave home by 10:45 AM to arrive at 12:00 PM": both times, so that the event's own isn't taken for the other (D90)
+export function leaveLine(event, at) {
+  const leave = event.leave.from_home ? 'Leave home' : 'Leave';
+  if (event.home) return `Leave at about ${at}, home at about ${event.start}`;
+  if (event.leave.arrive_text) return `${leave} at ${at}, arrive at about ${event.leave.arrive_text}`;
+  return event.airport ? `${leave} by ${at}` : `${leave} by ${at} to arrive at ${event.start}`;
+}
+
 // Tomorrow in a few words, under today (D64). tomorrow: a day of the view; todo: or null
 export function headsUp(tomorrow, todo) {
   const events = tomorrow.events.filter((e) => !e.covered && !e.home);
   const [first, ...rest] = events;
-  const leave = first?.airport && first.leave ? `. Leave home by ${first.leave_text} by car, to be at the airport by ${first.airport.time}` : first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. Leave by ${first.leave_text}` : '';
+  const leave = first?.airport && first.leave ? `. Leave home by ${first.leave_text} by car, to be at the airport by ${first.airport.time}` : first?.airport ? `. ${first.airport.text[0].toUpperCase()}${first.airport.text.slice(1)}` : first?.leave ? `. ${leaveLine(first, first.leave_text)}` : '';
   const due = [...(todo?.orders ?? []), ...(todo?.items ?? [])].filter((x) => !x.done && / tomorrow$/.test(x.due ?? x.when ?? '')).map((x) => (x.when ? `${x.title}: arrives tomorrow${x.signature ? ', someone must sign for it' : ''}` : `${x.title}: due tomorrow`))
     .concat((todo?.notices ?? []).filter((n) => !n.done && n.when === 'Tomorrow').map((n) => `${n.from}: ${n.title}`));
   return {
@@ -60,9 +68,9 @@ export function nextUp(day, now, view) {
   if (!event.leave) return { kind: 'start', title: event.title, big: `In ${span(toStart)}`, small: `Starts at ${event.start}`, event };
   const toLeave = Math.ceil((event.leave.at_ms - now) / MINUTE);
   const at = clock(event.leave.at_ms, view);
-  if (toLeave > 0) return { kind: 'leave', title: event.title, big: `Leave in ${span(toLeave)}`, small: event.home ? `Leave at about ${at} to be home at about ${event.start}` : `Leave by ${at} to be ${event.airport ? `at the airport by ${event.airport.time}` : `there at ${event.start}`}`, event };
+  if (toLeave > 0) return { kind: 'leave', title: event.title, big: `Leave in ${span(toLeave)}`, small: event.home ? `Leave at about ${at} to be home at about ${event.start}` : event.airport ? `Leave by ${at} to be at the airport by ${event.airport.time}` : leaveLine(event, at), event };
   // Not a judgement: the person may be on the way already.
-  return { kind: 'late', title: event.title, big: toLeave === 0 ? 'Leave now' : `Leave time was ${at}`, small: `${event.home ? 'Home at about' : 'Starts at'} ${event.start}. The trip takes about ${span(event.leave.minutes)}.`, event };
+  return { kind: 'late', title: event.title, big: toLeave === 0 ? 'Leave now' : `Leave time was ${at}`, small: `${event.leave.arrive_text ? `Arrive at about ${event.leave.arrive_text}` : `${event.home ? 'Home at about' : 'Starts at'} ${event.start}`}. The trip takes about ${span(event.leave.minutes)}.`, event };
 }
 
 // The months the five weeks touch: "December 2026 and January 2027"

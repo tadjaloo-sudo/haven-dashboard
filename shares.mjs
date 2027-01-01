@@ -13,16 +13,24 @@ export const keyOf = (name) => String(name ?? '').toLowerCase().replace(/[^\p{L}
 const DAY = 86_400_000;
 const money = (cents) => `$${Math.floor(cents / 100).toLocaleString('en-US')}.${String(cents % 100).padStart(2, '0')}`;
 
-// "Maple Daycare" also finds "Maple Daycare Center"
+// "Oak Edison" and "OakEdison" are one company
+const squeeze = (key) => key.replaceAll(' ', '');
+const sameKey = (a, b) => squeeze(a) === squeeze(b);
+// Whole words of the name that are the key when joined
+const holds = (text, key) => {
+  const words = text.split(' '), wanted = squeeze(key);
+  return words.some((_, i) => { let joined = ''; for (let j = i; j < words.length && joined.length < wanted.length; j++) { joined += words[j]; if (joined === wanted) return true; } return false; });
+};
+// "Maple Daycare" also finds "Maple Daycare Center" and "MAPLEDAYCARE"
 const matching = (shares, name) => {
-  const text = ` ${keyOf(name)} `;
-  const found = shares.filter((s) => s.key && text.includes(` ${s.key} `));
-  const longest = found.reduce((n, s) => Math.max(n, s.key.length), 0);
-  return found.filter((s) => s.key.length === longest).sort((a, b) => a.from.localeCompare(b.from));
+  const text = keyOf(name);
+  const found = shares.filter((s) => s.key && holds(text, s.key));
+  const longest = found.reduce((n, s) => Math.max(n, squeeze(s.key).length), 0);
+  return found.filter((s) => squeeze(s.key).length === longest).sort((a, b) => a.from.localeCompare(b.from));
 };
 export const shareOn = (shares, name, day) => matching(shares, name).filter((s) => s.from <= day).at(-1) ?? null;
 export const newestShare = (shares, name) => matching(shares, name).at(-1) ?? null;
-export const newestShares = (shares) => [...new Set(shares.map((s) => s.key))].map((key) => shares.filter((s) => s.key === key).sort((a, b) => a.from.localeCompare(b.from)).at(-1)).sort((a, b) => a.name.localeCompare(b.name));
+export const newestShares = (shares) => shares.filter((s, i) => shares.findIndex((x) => sameKey(x.key, s.key)) === i).map(({ key }) => shares.filter((s) => sameKey(s.key, key)).sort((a, b) => a.from.localeCompare(b.from)).at(-1)).sort((a, b) => a.name.localeCompare(b.name));
 
 // -> { cents: the person's own part, changed: true if the amount isn't one that is known }
 export function partOf(share, cents) {
@@ -55,14 +63,18 @@ export function shareText(s) {
 // Each payment and bill that is shared keeps the whole amount as `whole`.
 export function withShares(data) {
   const shares = data.shares ?? [];
-  if (!shares.length) return { ...data, share_asks: [] };
+  if (!shares.length) return { ...data, others: [], share_asks: [] };
   const part = (p, day) => {
-    const share = p.currency === '$' && p.cents > 0 && !p.card ? shareOn(shares, p.name, day) : null;
+    const share = p.currency === '$' && !p.card ? shareOn(shares, p.name, day) : null;
+    if (share?.mode === 'off') return { ...p, cents: 0, whole: p.cents, share: 'off' };
+    if (p.cents <= 0) return p;
     if (!share || share.mode === 'all') return p;
     const { cents, changed } = partOf(share, p.cents);
     return { ...p, cents, whole: p.cents, share: share.mode, ...(changed && { changed: true }) };
   };
-  const payments = data.payments.map((p) => part(p, p.day));
+  const all = data.payments.map((p) => part(p, p.day)), payments = all.filter((p) => p.share !== 'off');
+  // Paid for someone else (D91): in no total, and shown apart with the whole amount
+  const others = all.filter((p) => p.share === 'off').map((p) => ({ ...p, cents: p.whole }));
   // A bill the person said they paid, whose receipt came with another amount, such as one for each payer.
   // It was sent after the bill was; last week's receipt isn't this week's.
   const after = (r, p) => (r.sent && p.sent ? Date.parse(r.sent) > Date.parse(p.sent) : r.day >= p.day);
@@ -81,7 +93,7 @@ export function withShares(data) {
     const share = shareOn(shares, r.name, data.today);
     return share?.mode === 'off' ? [] : [share && share.mode !== 'all' ? { ...r, cents: partOf(share, r.cents).cents, whole: r.cents } : r];
   });
-  return { ...data, payments: counted, to_pay: bills, every_month: monthlies, share_asks: asks };
+  return { ...data, payments: counted, others, to_pay: bills, every_month: monthlies, share_asks: asks };
 }
 
 // Open bills for the To do list and the morning email: with the person's part, and without what isn't theirs.

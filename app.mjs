@@ -3,7 +3,7 @@
 
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
-import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, monthTitle, nextUp, plusDays, problemText, step as stepBy, stateOf, todoSign, wayOf } from './logic.mjs';
+import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, leaveLine, monthTitle, nextUp, plusDays, problemText, stateOf, step as stepBy, todoSign, wayOf } from './logic.mjs';
 import { createLock } from './lock.mjs';
 import { createMoney } from './money.mjs';
 import { createNotMine } from './not-mine.mjs';
@@ -147,7 +147,7 @@ function wayTo(event, open) {
   const way = wayOf(event);
   const past = shown === 0 && event.start_ms <= now();
   const summary = el('summary', '',
-    el('span', 'leave', event.leave ? `Leave ${event.home ? 'at about' : 'by'} ${clock(event.leave.at_ms, view)}` : 'No leave time'),
+    el('span', 'leave', event.leave ? leaveLine(event, clock(event.leave.at_ms, view)) : 'No leave time'),
     way.label && el('span', `kind ${way.kind}`, way.label),
     event.elevator_alert && !past ? el('span', 'elevator', el('strong', '', 'Elevator out'), event.elevator_alert.text) : null);
   const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;

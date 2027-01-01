@@ -11,12 +11,12 @@ const STEP = 500; // whole $5
 const SMALL = 2500;
 const up = (cents) => Math.ceil(cents / STEP) * STEP, down = (cents) => Math.max(0, Math.floor(cents / STEP) * STEP);
 
-// The last three whole months. The oldest counts only if it was read from its first week on.
-export function wholeMonths(data) {
+// The last whole months, three unless asked for more. The oldest counts only if it was read from its first week on.
+export function wholeMonths(data, most = 3) {
   const now = data.today.slice(0, 7), days = data.payments.map((p) => p.day).sort();
   const months = [...new Set(days.map((d) => d.slice(0, 7)))].filter((m) => m < now);
   if (months.length && Number(days[0].slice(8)) > 7) months.shift();
-  return months.slice(-3);
+  return months.slice(-most);
 }
 
 // Shared bills count with the person's part from now on, not with what was paid before (D80).
@@ -88,4 +88,5 @@ export function adviceText(a, dollars) {
     rule: `How this is worked out: your usual month is the average of ${a.months.length === 1 ? 'the last whole month' : `the last ${a.months.length} whole months`}.${a.shared ? ' Shared bills count with your part from now on, whatever was paid before.' : ''} Home, kids, groceries, health and getting around stay as they are. Then comes saving${a.debt ? ' and the extra that goes to cards' : ''}, and the rest is shared among the extras, up to 30% of your income.`,
   };
 }
-export const ADVICE_NOTE = 'A calculation to help you think, not professional financial advice. Payments without an email aren\'t in it, so you probably spend more than this shows.';
+const ADVICE_NOTE = 'A calculation to help you think, not professional financial advice.';
+export const adviceNote = (bank) => `${ADVICE_NOTE} ${bank ? 'Cash, and accounts that aren\'t connected, aren\'t in it.' : 'Payments without an email aren\'t in it, so you probably spend more than this shows.'}`;

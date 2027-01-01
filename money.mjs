@@ -1,8 +1,9 @@
 // The Money page (D76): what the emails say was paid, by month, next to the
 // person's own budget. Every sum is made here by code, in whole cents.
 
-import { ADVICE_NOTE, PAYDAYS, adviceText, advise } from './advice.mjs';
-import { newestShares, shareText, withShares } from './shares.mjs';
+import { PAYDAYS, adviceNote, adviceText, advise } from './advice.mjs';
+import { pictureOf, whereToLook } from './picture.mjs';
+import { newestShare, newestShares, shareText, withShares } from './shares.mjs';
 import { emailButtons, readAmount } from './todo.mjs';
 
 export const dollars = (cents, currency = '$') => `${cents < 0 ? '-' : ''}${currency}${Math.floor(Math.abs(cents) / 100).toLocaleString('en-US')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`;
@@ -58,9 +59,12 @@ export function budgetSigns(data) {
 // load(): asks Haven -> the answer of moneyView(). save(change): keeps a budget or a type, or throws.
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
-export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true }) {
+export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true, folds = globalThis.localStorage }) {
   let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null;
   const opened = new Set();
+  // Which parts of the page are open stays on this device: only their names, nothing of what is in them.
+  const FOLDS = 'haven-money-folds';
+  const unfolded = new Set((() => { try { return JSON.parse(folds?.getItem(FOLDS) ?? '[]'); } catch { return []; } })());
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
   const bar = (budget) => {
@@ -104,6 +108,18 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     box.addEventListener('toggle', () => { if (box.open) opened.add(id); else opened.delete(id); });
     return box;
   }
+  // A part that folds to one line. must: open whatever was chosen, while something is being done in it
+  function fold(id, head, parts, must = false, className = 'more part') {
+    const box = el('details', className, el('summary', '', el('span', 'money-head', head)), ...parts);
+    box.open = must || unfolded.has(id);
+    box.addEventListener('toggle', () => {
+      if (box.open === unfolded.has(id) || (must && box.open)) return;
+      if (box.open) unfolded.add(id); else unfolded.delete(id);
+      try { folds?.setItem(FOLDS, JSON.stringify([...unfolded])); } catch { /* then it starts folded next time */ }
+    });
+    return box;
+  }
+  const line = (text, value = '') => el('span', 'money-row', el('span', '', text), el('span', '', value));
   const bill = (b) => el('li', 'payment',
     el('p', 'money-row', el('strong', '', b.name), el('span', '', b.cents === null ? 'No amount' : dollars(b.cents, b.currency))),
     el('p', b.late && !b.looks_paid ? 'overdue' : 'place', `${b.whole && b.whole !== b.cents ? `Your share of ${dollars(b.whole)}. ` : ''}${b.due}${b.card && b.minimum ? `. At least ${dollars(b.minimum)}` : ''}${b.looks_paid ? '. A receipt came, so it is not in this total' : b.late ? ', overdue. Not confirmed as paid' : ''}`));
@@ -242,13 +258,13 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       el('p', '', `With this plan about ${dollars(Math.max(0, Math.round(a.save / 100) * 100)).replace(/\.00$/, '')} is left to save each month${a.debt ? `, after about ${dollars(Math.round(a.debt / 100) * 100).replace(/\.00$/, '')} extra for credit cards` : ''}.`),
       a.cards > 0 && el('p', 'place', `About ${dollars(Math.round(a.cards / 100) * 100).replace(/\.00$/, '')} a month goes to credit cards. ${a.unseen ? `That is ${dollars(Math.round(a.unseen / 100) * 100).replace(/\.00$/, '')} more than Haven can see purchases for: store purchases, interest or old balances. The plan counts that part.` : 'It isn\'t added here, because what you bought with them is.'}`),
       el('div', 'actions', button('go', 'Use this as my budget', () => useAdvice(a)), start('Change my numbers')),
-      el('p', 'note', t.rule), el('p', 'note', ADVICE_NOTE)].filter(Boolean);
+      el('p', 'note', t.rule), el('p', 'note', adviceNote(data.bank?.banks.length))].filter(Boolean);
   }
 
   // The person's part of a shared bill (D80)
   const plainAmount = (cents) => (cents == null ? '' : dollars(cents).slice(1).replace(/\.00$/, ''));
   function startShare(name = '', whole = null) {
-    const old = newestShares(data.shares ?? []).find((s) => ` ${key(name)} `.includes(` ${s.key} `));
+    const old = newestShare(data.shares ?? [], name);
     sharing = old && old.mode !== 'all' ? { name: old.name, mode: old.mode, cents: plainAmount(old.cents), total: plainAmount(old.total), percent: String(old.percent ?? 50), every: old.every ?? 'month', from: data.today, known: true }
       : { name, mode: 'percent', cents: '', total: plainAmount(whole), percent: '50', every: 'month', from: `${data.today.slice(0, 7)}-01`, known: Boolean(name) };
     said = '';
@@ -300,10 +316,21 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     try { await save({ share }); } catch { data.shares = before; sharing = kept; said = 'That could not be saved. Try again in a minute.'; draw(); changed(); }
   }
   function sharePart(shown) {
-    const list = newestShares(data.shares ?? []).filter((s) => s.mode !== 'all');
+    const list = newestShares(data.shares ?? []).filter((s) => !['all', 'off'].includes(s.mode));
     return [el('h2', '', 'Shared bills'),
       ...(list.length ? [el('ul', 'payments', ...list.map((s) => el('li', 'payment', el('p', '', el('strong', '', s.name)), el('p', 'place', `${shareText(s)}${s.from > data.today ? `, from ${s.from.slice(5)}-${s.from.slice(0, 4)}` : ''}`), button('quiet', 'Change', () => startShare(s.name)))))] : [el('p', '', 'Does someone else pay part of a bill? Then only your part counts.')]),
       sharing ? shareForm() : el('div', 'actions', button('', 'Add a shared bill', () => startShare()))];
+  }
+  // What the person pays for someone else, with that person's money (D91)
+  function othersPart(shown, month, current) {
+    const list = newestShares(data.shares ?? []).filter((s) => s.mode === 'off'), paid = shown.others.filter((p) => p.day.startsWith(month));
+    if (!paid.length && !(current && list.length)) return [];
+    return [fold('others', line('Paid for someone else', paid.length ? dollars(sum(paid)) : ''), [
+      el('p', 'place', 'Not yours, so not in your spending, budget, plan or bills.'),
+      paid.length > 0 && el('ul', 'payments', ...paid.map(payment)),
+      ...(current ? [el('ul', 'payments', ...list.map((s) => el('li', 'payment money-row', el('strong', '', s.name), button('quiet', 'Change', () => startShare(s.name))))),
+        el('div', 'actions', button('', 'Add a company', () => { startShare(); sharing.mode = 'off'; sharing.from = `${monthsOf(data).at(-1)}-01`; draw(); $('share-name').focus(); }))] : []),
+    ].filter(Boolean))];
   }
   // A new amount is never assumed to be split the same way.
   const shareAsk = ({ share, whole, day }) => el('div', 'hint', `${share.name}: ${dollars(whole)}, not the usual ${dollars(share.total)}. Is your share still ${dollars(share.cents)}?`,
@@ -340,10 +367,12 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   const mixOf = (a) => Object.entries(MIX).filter(([id]) => a.mix?.[id]).map(([id, name]) => `${name} ${dollars(a.mix[id], a.currency)}`).join(', ');
   function connected(b) {
     const read = b.read_at_ms && el('span', 'place', `Read ${Date.now() - b.read_at_ms > 64_800_000 ? `${new Date(b.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : 'at '}${clock(b.read_at_ms)}`);
-    return [el('p', 'money-row', el('strong', '', b.name), read), b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect({ again: b.id }))),
+    const own = b.accounts.filter((a) => a.currency === '$' && a.cents !== null), has = own.filter((a) => !a.card), owes = own.filter((a) => a.card), n = b.accounts.length;
+    const head = [line(b.name, has.length ? dollars(sum(has)) : owes.length ? `${dollars(sum(owes))} owed` : ''), el('span', 'place', [b.sign_in && 'Wants a new sign-in', `${n} ${n === 1 ? 'account' : 'accounts'}`, has.length > 0 && owes.length > 0 && `${dollars(sum(owes))} owed on cards`].filter(Boolean).join(' · '))];
+    return fold(`bank ${b.id}`, el('span', 'two-lines', ...head), [read, b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect({ again: b.id }))),
       el('ul', 'payments', ...b.accounts.map((a) => el('li', 'payment', el('p', 'money-row', el('span', '', `${a.name}${a.last_digits ? ` ··${a.last_digits}` : ''}`), el('strong', '', a.cents === null ? 'No value given' : dollars(a.cents, a.currency))), a.card && el('p', 'place', 'Owed on this card'), mixOf(a) && el('p', 'place', mixOf(a))))),
       removing === b.id ? el('div', 'hint', `Stop reading ${b.name}? What came from it is deleted from Haven. Your account itself doesn't change. Connecting it again later uses up one more of the 10 connections Plaid gives for free.`, button('', 'Yes, disconnect', () => withBank(async () => { await bank({ remove: b.id }); removing = null; await read(); return 'Disconnected.'; }, 'That did not work, so it is still connected. Try again in a minute.')), button('', 'Cancel', () => { removing = null; draw(); }))
-        : el('div', 'actions', button('quiet', 'Add or remove accounts', () => connect({ again: b.id, choose: true })), button('quiet', 'Disconnect', () => { removing = b.id; draw(); }))];
+        : el('div', 'actions', button('quiet', 'Add or remove accounts', () => connect({ again: b.id, choose: true })), button('quiet', 'Disconnect', () => { removing = b.id; draw(); }))].filter(Boolean), removing === b.id, 'more money-group');
   }
   // The sign-in that is under way, or the button to start one. sort: 'money' or 'investments'
   function signIn(sort, text) {
@@ -363,15 +392,32 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   }
   function bankPart() {
     if (!data.bank) return [];
-    const { banks, investments } = data.bank, start = el('h2', '', 'Your accounts');
-    if (!banks.length && !investments.length && lock && !lock.isOn()) return [start, el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')];
-    const worth = investments.flatMap((b) => b.accounts).filter((a) => a.cents !== null && a.currency === '$');
-    return [start, !banks.length && el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'), ...banks.flatMap(connected), ...signIn('money', banks.length ? 'Connect another' : 'Connect a bank or card'),
-      el('h2', '', 'Investments'), el('p', 'place', investments.length ? 'Only to look at: not in your spending, budget or plan. The values are usually from the last day the markets were open.' : 'See what your investment accounts are worth, apart from your spending, budget and plan. Haven can\'t buy or sell anything.'),
-      worth.length > 0 && el('p', 'money-row', el('strong', '', 'All together'), el('strong', '', dollars(worth.reduce((sum, a) => sum + a.cents, 0)))),
-      ...investments.flatMap(connected), ...signIn('investments', investments.length ? 'Connect another investment account' : 'Connect an investment account')].filter(Boolean);
+    const { banks, investments } = data.bank, all = [...banks, ...investments], busy = linking ?? data.bank.pending;
+    if (!all.length && lock && !lock.isOn()) return [fold('accounts', line('Your accounts'), [el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')])];
+    const worth = investments.flatMap((b) => b.accounts).filter((a) => a.cents !== null && a.currency === '$'), here = (sort) => busy?.sort === sort || (bankAt === sort && Boolean(bankSaid));
+    return [
+      fold('accounts', line('Your accounts', banks.length ? `${banks.length} connected` : ''), [!banks.length && el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'), ...banks.map(connected), ...signIn('money', banks.length ? 'Connect another' : 'Connect a bank or card')].filter(Boolean), here('money') || banks.some((b) => b.sign_in || b.id === removing)),
+      fold('investments', line('Investments', worth.length ? dollars(sum(worth)) : ''), [el('p', 'place', investments.length ? 'Only to look at: not in your spending, budget or plan. The values are usually from the last day the markets were open.' : 'See what your investment accounts are worth, apart from your spending, budget and plan. Haven can\'t buy or sell anything.'),
+        ...investments.map(connected), ...signIn('investments', investments.length ? 'Connect another investment account' : 'Connect an investment account')].filter(Boolean), here('investments') || investments.some((b) => b.sign_in || b.id === removing)),
+    ];
   }
-  const sameAsk = (a) => el('div', 'hint', `${dollars(a.cents, a.currency)}: is ${a.bank_name} at your bank (${a.bank_date}) the same payment as ${a.email_name} in your email (${a.email_date})? Until you say, both count.`,
+  const lasts = (months) => { const weeks = Math.floor(months * 4.3), whole = Math.floor(months); return months >= 2 ? `about ${whole} months` : weeks < 1 ? 'less than a week' : `about ${weeks} ${weeks === 1 ? 'week' : 'weeks'}`; };
+  // What there is, what is owed and what a month costs (D89)
+  function picturePart(shown) {
+    const x = pictureOf(shown), look = whereToLook(shown, dollars), whole = (cents) => dollars(Math.round(cents / 100) * 100).replace(/\.00$/, '');
+    const row = (name, cents, strong = false) => el('p', `money-row${strong ? ' sum' : ''}`, el(strong ? 'strong' : 'span', '', name), el(strong ? 'strong' : 'span', '', dollars(cents)));
+    const most = Math.max(...x.by.map((b) => b.cents), x.spent, 1);
+    const month = (name, cents) => { const fill = el('span', ''); fill.style.width = `${Math.max(0, Math.round((cents / most) * 100))}%`; return el('li', '', el('p', 'money-row', el('span', '', name), el('span', '', whole(cents))), el('div', 'budget-bar', fill)); };
+    return [
+      ...(x.connected ? [el('h2', '', 'Your whole picture'), row('In your bank accounts', x.cash), (x.invested !== x.crypto || (x.has_invested && !x.crypto)) && row('Investments', x.invested - x.crypto), x.crypto > 0 && row('Crypto', x.crypto), row('Owed on cards', -x.owed), x.bills > 0 && row('Bills still to pay', -x.bills), row('Yours after that', x.net, true),
+        x.cushion !== null && el('p', 'place', `Once the cards and bills are paid, your bank accounts would cover ${lasts(x.cushion)} of your usual spending.`),
+        el('p', 'place', `Only what is connected. ${x.has_invested ? '' : 'Your investments aren\'t in it yet. '}A loan or a mortgage isn't in it.${x.crypto > 0 ? ' Crypto changes all the time: this is its last value Haven read, not the price right now.' : ''}`)] : []),
+      ...(x.by.length ? [el('h2', '', 'What a month costs'), el('p', '', `Usually about ${whole(x.usual)}. So far this month ${whole(x.spent)}${x.by_now === null ? '' : `; by this day it is usually ${whole(x.by_now)}`}.`),
+        fold('months', line('Month by month'), [el('ul', 'months', ...x.by.map((b) => month(b.name, b.cents)), month('This month', x.spent))], false, 'more money-group')] : []),
+      ...(look.length ? [el('h2', '', 'Where to look'), el('ul', 'looks', ...look.map((l) => el('li', l.kind, l.text))), !shown.plan && el('p', 'place', 'Add your income under "Your plan", and Haven also works out how much you could keep each month.')] : []),
+    ].filter(Boolean);
+  }
+  const sameAsk = (a) => el('div', 'hint', `${dollars(a.cents, a.currency)}: is ${a.bank_name} at your bank (${a.bank_date}) the same payment as ${a.email_name} in your email (${a.email_cents ? `${dollars(a.email_cents, a.currency)}, ` : ''}${a.email_date})? Until you say, both count.`,
     ...[['Yes, the same', true], ['No, two payments', false]].map(([text, same]) => button('', text, () => withBank(async () => { await save({ bank_same: { bank: a.bank, email: a.email, same } }); await read(); }, 'That could not be saved. Try again in a minute.'))));
   function movedPart(month) {
     const moved = (data.bank?.moved ?? []).filter((x) => x.day.startsWith(month));
@@ -438,7 +484,9 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     select.addEventListener('change', () => go(months.indexOf(select.value), 'money-month'));
     const arrow = (id, text, label, i) => { const b = button('arrow', text, () => go(i, id)); b.id = id; b.disabled = !months[i]; b.setAttribute('aria-label', label); return b; };
     const toPay = shown.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
+    const now = m.current && !sharing;
     $('money-body').replaceChildren(
+      ...(now ? picturePart(shown) : []), ...(now ? [el('h2', '', 'This month')] : []),
       el('div', 'stepper', arrow('money-back', '\u2039', 'Month before', at + 1), select, arrow('money-ahead', '\u203a', 'Month after', at - 1)),
       ...(m.current && !sharing ? [...shown.share_asks.map(shareAsk), ...(shown.bank?.asks ?? []).map(sameAsk)] : []),
       el('p', 'money-total', dollars(m.total)),
@@ -450,13 +498,14 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : []),
       ...(m.cards.by.length || m.cards.budget ? [el('h2', '', 'Paid to credit cards'), el('p', 'place', 'Not in the total above: what you bought with them counts there.'), el('p', 'money-row', el('strong', '', 'All cards'), el('strong', '', dollars(m.cards.cents))), ...(m.cards.budget ? [bar(m.cards.budget)] : []), ...m.cards.by.map((c) => group(`${m.month}card${c.name}`, c.name, dollars(c.cents), c.items))] : []),
       ...movedPart(m.month),
+      ...(m.current ? [] : othersPart(shown, m.month, false)),
       ...(m.current ? [
         ...bankPart(),
-        ...sharePart(shown),
-        el('h2', '', 'Your plan'), ...planPart(),
-        el('h2', '', 'Still to pay'),
-        ...(shown.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...shown.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
-        ...(shown.every_month.length ? [el('h2', '', 'Comes every month'), el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))] : []),
+        fold('plan', line('Your plan'), planPart(), Boolean(planning)),
+        fold('shared', line('Shared bills'), sharePart(shown).slice(1), Boolean(sharing)),
+        ...othersPart(shown, m.month, true),
+        fold('to-pay', line('Still to pay', toPay.length ? dollars(sum(toPay)) : ''), shown.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...shown.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
+        ...(shown.every_month.length ? [fold('every-month', line('Comes every month', dollars(shown.every_month.reduce((n, r) => n + r.cents, 0))), [el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))])] : []),
       ] : []),
       el('p', 'note', data.note), ...(m.current ? lockPart() : []));
     // Next to what was tapped, far down the page
