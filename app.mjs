@@ -78,8 +78,8 @@ async function saveTodo({ id, calendar }, done, paid, cents) {
 function pretendBank(change) {
   const b = view.money.bank;
   const list = change.sort === 'investments' ? 'investments' : 'banks';
-  if (change.start) { if (!change.again) b.next = list; return { ok: true, url: 'https://plaid.com/' }; }
-  if (change.finish) { if (b.next) b[b.next] = structuredClone(view.money[`pretend_${b.next}`]); delete b.next; return { ok: true, result: 'connected' }; }
+  if (change.start) { if (!change.again) b.next = list; b.cards = change.cards ? change.again : null; return { ok: true, url: 'https://plaid.com/' }; }
+  if (change.finish) { const more = b.banks.find((x) => x.id === b.cards); if (more) { delete more.ask_cards; more.accounts.find((a) => a.card).statement = { cents: 4200, on: '2026-12-28', minimum: 2500, due: '2027-01-22', paid: null, paid_on: null }; } if (b.next) b[b.next] = structuredClone(view.money[`pretend_${b.next}`]); delete b.next; return { ok: true, result: 'connected' }; }
   if (change.remove) for (const l of ['banks', 'investments']) b[l] = b[l].filter((x) => x.id !== change.remove);
   return { ok: true };
 }

@@ -5,7 +5,7 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "d7cc026ea6831e8e",
-  "app.mjs": "d6e9958d91427676",
+  "app.mjs": "130d2eee32e6b7c0",
   "asks.mjs": "502672d4e5534c56",
   "bank-done.html": "2bac9f6fe19461db",
   "config.mjs": null,
@@ -14,15 +14,15 @@ const FILES = {
   "lock.mjs": "1123a13db1f16bb4",
   "logic.mjs": "c2399c7d6bf26e02",
   "manifest.webmanifest": "83e56062abcaec03",
-  "money.mjs": "f1e989eff0223599",
+  "money.mjs": "9c0a19a917802596",
   "not-mine.mjs": "d00718736b63678b",
   "nudges.mjs": "c81164f47485c1d3",
   "offline.mjs": "d746813bc20945f6",
-  "picture.mjs": "6ce969df4cab5b1f",
+  "picture.mjs": "1cf5fd248bd88f7d",
   "route-map.mjs": "d47076c68efc6356",
   "session.mjs": "dab5c9a6722b8fc5",
-  "shares.mjs": "7e9f02978cc7e9fd",
-  "style.css": "55bddef29c464e1b",
+  "shares.mjs": "c4e06a5df798401c",
+  "style.css": "91fa29bf8a64794f",
   "todo.mjs": "5b054133271b8d8c",
   "walk.mjs": "3c8e664c75304197",
   "maplibre/maplibre-gl.css": "f93fe18e5d97ae02"

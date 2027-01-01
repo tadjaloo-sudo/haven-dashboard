@@ -144,7 +144,7 @@ summary::-webkit-details-marker { display: none; }
 .more summary { font-weight: 700; margin-top: 20px; }
 .more summary::after, .more[open] summary::after { content: ""; }
 .more summary::before { content: "+"; width: 14px; }
-.more[open] summary::before { content: "\2212"; }
+.more[open] > summary::before { content: "\2212"; }
 
 #email-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 28px; }
 #email-check p { flex: 1 1 14em; margin: 0; }
@@ -210,6 +210,8 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .looks li { margin: 0; padding: 10px 0 10px 14px; border-left: 5px solid var(--stairs); margin-bottom: 10px; }
 .looks li.little, .looks li.repeat { border-color: #d99a00; }
 .looks li.room { border-color: var(--free); }
+
+#money .payment.soon { border-left: 5px solid #d99a00; padding-left: 12px; }
 
 /* The map of a route (D72) */
 .show-map { margin-top: 10px; }

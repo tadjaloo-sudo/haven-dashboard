@@ -17,7 +17,7 @@ const money = (cents) => `$${Math.floor(cents / 100).toLocaleString('en-US')}.${
 const squeeze = (key) => key.replaceAll(' ', '');
 const sameKey = (a, b) => squeeze(a) === squeeze(b);
 // Whole words of the name that are the key when joined
-const holds = (text, key) => {
+export const holds = (text, key) => {
   const words = text.split(' '), wanted = squeeze(key);
   return words.some((_, i) => { let joined = ''; for (let j = i; j < words.length && joined.length < wanted.length; j++) { joined += words[j]; if (joined === wanted) return true; } return false; });
 };

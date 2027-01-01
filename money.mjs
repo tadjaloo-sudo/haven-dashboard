@@ -2,7 +2,7 @@
 // person's own budget. Every sum is made here by code, in whole cents.
 
 import { PAYDAYS, adviceNote, adviceText, advise } from './advice.mjs';
-import { pictureOf, whereToLook } from './picture.mjs';
+import { cardsDue, pictureOf, whereToLook } from './picture.mjs';
 import { newestShare, newestShares, shareText, withShares } from './shares.mjs';
 import { emailButtons, readAmount } from './todo.mjs';
 
@@ -381,7 +381,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     if (busy) bankAt = sort;
     if (linking) {
       const open = el('a', 'open-email', 'Open the sign-in at Plaid');
-      Object.assign(open, { href: linking.url, target: '_blank', rel: 'noopener noreferrer' });
+      Object.assign(open, { id: 'bank-link', href: linking.url, target: '_blank', rel: 'noopener noreferrer' });
       const copy = button('quiet', 'Copy link', async () => { try { await navigator.clipboard.writeText(linking.url); bankSaid = 'Copied. Paste it in the browser on your computer.'; } catch { bankSaid = 'Press and hold the link above, then choose Copy Link.'; } draw(); });
       return [el('p', '', 'Sign in on Plaid\'s page, then come back here.'), el('p', '', open), el('p', 'place', 'If the bank\'s own app opens on this phone, use a computer instead: copy the link and open it there. It works for 30 minutes.'), copy, say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Cancel', () => { linking = null; delete data.bank.pending; bankSaid = ''; draw(); }))];
     }
@@ -401,6 +401,24 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
         ...investments.map(connected), ...signIn('investments', investments.length ? 'Connect another investment account' : 'Connect an investment account')].filter(Boolean), here('investments') || investments.some((b) => b.sign_in || b.id === removing)),
     ];
   }
+  const dateText = (d) => `${d.slice(5)}-${d.slice(0, 4)}`;
+  const inDays = (n) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : null);
+  const cardName = (c) => `${c.name}${c.last_digits ? ` \u00b7\u00b7${c.last_digits}` : ''}`;
+  // What each card wants and when (D92)
+  function cardPart(shown) {
+    const due = cardsDue(shown), asks = (data.bank?.banks ?? []).filter((b) => b.ask_cards && !b.sign_in);
+    if (!due && !asks.length) return [];
+    const say = (c) => [
+      c.left === 0 ? 'Nothing due from your last statement.' : !c.due ? 'The bank gives no due date.' : c.days < 0 ? `Was due ${dateText(c.due)}. Just paid? It can take a few days to show. Check with ${c.bank}.` : `Due ${dateText(c.due)}, ${inDays(c.days)}.${c.minimum > 0 ? ` At least ${dollars(c.minimum)}.` : ''}`,
+      c.paid_on && c.left > 0 && `Your payment of ${dateText(c.paid_on)} is already taken off.`,
+      c.since > 0 && `New since then: ${dollars(c.since)}. It goes on your next statement${c.next_on ? `, around ${dateText(c.next_on)}` : ''}.`,
+    ].filter(Boolean);
+    return [el('h2', '', 'Due on your cards'),
+      ...(due ? [el('ul', 'payments', ...due.cards.map((c) => el('li', `payment${c.left > 0 && c.days !== null && c.days <= 5 ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), ...say(c).map((t, i) => el('p', i ? 'place' : '', t))))),
+        ...(due.cards.length > 1 ? [el('p', 'money-row sum', el('strong', '', 'All cards'), el('strong', '', dollars(due.total)))] : []),
+        el('p', 'place', 'Paying these in full by their day avoids interest. The banks update this about once a day.')] : []),
+      ...asks.map((b) => el('div', 'hint', `${b.name} can also say what is due on your card, and when. That takes one more sign-in there, and uses none of your 10 connections.`, button('', 'Show what is due', async () => { await connect({ again: b.id, cards: true }); ($('bank-link') ?? $('bank-said'))?.scrollIntoView({ block: 'center' }); })))];
+  }
   const lasts = (months) => { const weeks = Math.floor(months * 4.3), whole = Math.floor(months); return months >= 2 ? `about ${whole} months` : weeks < 1 ? 'less than a week' : `about ${weeks} ${weeks === 1 ? 'week' : 'weeks'}`; };
   // What there is, what is owed and what a month costs (D89)
   function picturePart(shown) {
@@ -412,6 +430,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       ...(x.connected ? [el('h2', '', 'Your whole picture'), row('In your bank accounts', x.cash), (x.invested !== x.crypto || (x.has_invested && !x.crypto)) && row('Investments', x.invested - x.crypto), x.crypto > 0 && row('Crypto', x.crypto), row('Owed on cards', -x.owed), x.bills > 0 && row('Bills still to pay', -x.bills), row('Yours after that', x.net, true),
         x.cushion !== null && el('p', 'place', `Once the cards and bills are paid, your bank accounts would cover ${lasts(x.cushion)} of your usual spending.`),
         el('p', 'place', `Only what is connected. ${x.has_invested ? '' : 'Your investments aren\'t in it yet. '}A loan or a mortgage isn't in it.${x.crypto > 0 ? ' Crypto changes all the time: this is its last value Haven read, not the price right now.' : ''}`)] : []),
+      ...cardPart(shown),
       ...(x.by.length ? [el('h2', '', 'What a month costs'), el('p', '', `Usually about ${whole(x.usual)}. So far this month ${whole(x.spent)}${x.by_now === null ? '' : `; by this day it is usually ${whole(x.by_now)}`}.`),
         fold('months', line('Month by month'), [el('ul', 'months', ...x.by.map((b) => month(b.name, b.cents)), month('This month', x.spent))], false, 'more money-group')] : []),
       ...(look.length ? [el('h2', '', 'Where to look'), el('ul', 'looks', ...look.map((l) => el('li', l.kind, l.text))), !shown.plan && el('p', 'place', 'Add your income under "Your plan", and Haven also works out how much you could keep each month.')] : []),
@@ -521,7 +540,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   const api = {
     draw,
     lock() { const code = backup; this.forget(); backup = code; draw(); changed(); },
-    signs: () => { const shown = data && withShares(data); return [...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
+    signs: () => { const shown = data && withShares(data); return [...(shown ? cardsDue(shown)?.cards ?? [] : []).filter((c) => c.left > 0 && c.days !== null && c.days >= 0 && c.days <= 5).map((c) => ({ name: c.name, level: 'near', text: `${cardName(c)}: ${dollars(c.left)} due ${inDays(c.days)}.` })), ...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
     // While a budget is being typed, nothing is read or drawn over it.
     // onlySaved: shows what this device has, without asking Haven
     async open(onlySaved = false) {
