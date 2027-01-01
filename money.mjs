@@ -2,7 +2,7 @@
 // person's own budget. Every sum is made here by code, in whole cents.
 
 import { PAYDAYS, adviceNote, adviceText, advise } from './advice.mjs';
-import { cardsDue, sayPaid, waitsUntil } from './cards.mjs';
+import { cardName, cardsDue, passedText, sayPaid, waitsUntil } from './cards.mjs';
 import { pictureOf, whereToLook } from './picture.mjs';
 import { newestShare, newestShares, shareText, withShares } from './shares.mjs';
 import { emailButtons, readAmount } from './todo.mjs';
@@ -123,7 +123,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   const line = (text, value = '') => el('span', 'money-row', el('span', '', text), el('span', '', value));
   const bill = (b) => el('li', 'payment',
     el('p', 'money-row', el('strong', '', b.name), el('span', '', b.cents === null ? 'No amount' : dollars(b.cents, b.currency))),
-    el('p', b.late && !b.looks_paid ? 'overdue' : 'place', `${b.whole && b.whole !== b.cents ? `Your share of ${dollars(b.whole)}. ` : ''}${b.due}${b.card && b.minimum ? `. At least ${dollars(b.minimum)}` : ''}${b.looks_paid ? '. A receipt came, so it is not in this total' : b.late ? ', overdue. Not confirmed as paid' : ''}`));
+    el('p', b.late && !b.looks_paid ? 'overdue' : 'place', `${b.whole && b.whole !== b.cents ? `Your share of ${dollars(b.whole)}. ` : ''}${b.due}${b.card && b.minimum ? `. At least ${dollars(b.minimum)}` : ''}${b.looks_paid ? '. A receipt came, so it is not in this total' : b.late ? '. That day has passed, and Haven hasn\'t seen that it is paid' : ''}`));
 
   // The budget box: one amount for the whole month, and one for each type if wanted
   function budgetBox() {
@@ -404,7 +404,6 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   }
   const dateText = (d) => `${d.slice(5)}-${d.slice(0, 4)}`;
   const inDays = (n) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : null);
-  const cardName = (c) => `${c.name}${c.last_digits ? ` \u00b7\u00b7${c.last_digits}` : ''}`;
   const late = (c) => c.state === 'missing' || c.state === 'unread';
   // "I paid it" (D94): no more signs for that card, until the payment doesn't show up in time or a new statement comes
   async function setPaid(c, paid) {
@@ -438,12 +437,13 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const row = (c) => el('li', `payment${late(c) ? ' missing' : !away(c) && c.left > 0 && c.days !== null && c.days <= 5 ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), ...say(c).map((t, i) => el('p', i ? 'place' : late(c) ? 'overdue missing-text' : '', t)), paidButton(c));
     const say = (c) => [
       c.state === 'waiting' ? `You said on ${dateText(c.said_on)} that it's paid. Haven checks until ${dateText(c.until)} that it arrived.`
-        : c.state === 'missing' ? `You said on ${dateText(c.said_on)} that it's paid, but ${c.bank} doesn't show a payment yet. Check with ${c.bank}.`
+        : c.state === 'missing' ? `You said on ${dateText(c.said_on)} that it's paid, but ${c.bank} doesn't show a payment yet. It can still be on its way. Check with ${c.bank}.`
         : c.state === 'unread' ? `You said on ${dateText(c.said_on)} that it's paid, but Haven couldn't read ${c.bank} since, so it doesn't know. Check with ${c.bank}.`
         : c.state === 'arrived' && c.left === 0 ? `Paid. ${c.bank} shows it.` : null,
-      c.state === 'waiting' || (c.state === 'arrived' && c.left === 0) ? null : c.left === 0 ? 'Nothing due from your last statement.' : !c.due ? 'The bank gives no due date.' : c.days < 0 ? (c.covered ? `Nothing missed: you paid at least the minimum for ${dateText(c.due)}. This is what was left of that statement. ${c.bank} gives the next due date with the next statement.` : `The due date ${dateText(c.due)} has passed, and Haven hasn't seen a payment for it. Just paid? It can take a few days to show. Check with ${c.bank}.`) : `Due ${dateText(c.due)}, ${inDays(c.days)}.${c.minimum > 0 ? ` At least ${dollars(c.minimum)}.` : ''}`,
+      c.state === 'waiting' || (c.state === 'arrived' && c.left === 0) ? null : c.left === 0 ? 'Nothing due from your last statement.' : !c.due ? 'The bank gives no due date.' : c.days < 0 ? passedText(c, Date.now()) : `Due ${dateText(c.due)}, ${inDays(c.days)}.${c.minimum > 0 ? ` At least ${dollars(c.minimum)}.` : ''}`,
       c.paid_on && c.left > 0 && `Your payment of ${dateText(c.paid_on)} is already taken off.`,
       c.since > 0 && `New since then: ${dollars(c.since)}. It goes on your next statement${c.next_on ? `, around ${dateText(c.next_on)}` : ''}.`,
+      c.read_at_ms && `From ${c.bank}, read by Haven ${new Date(c.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(c.read_at_ms)}.`,
     ].filter(Boolean);
     return [el('h2', '', 'Due on your cards'),
       ...(due ? [here.length ? el('ul', 'payments', ...here.map(row)) : el('p', 'free', 'Nothing left to pay on your cards'),

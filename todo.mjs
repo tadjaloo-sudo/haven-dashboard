@@ -228,7 +228,7 @@ export function createTodo({ $, el, save, changed, account = () => null, move = 
       $('todo-list').replaceChildren(
         ...(toSign.length ? [el('h2', '', 'Packages to sign for'), ...toSign.map(order)] : []),
         ...(todo && open.length === 0 ? [el('p', 'title', 'Nothing to do')] : []),
-        ...GROUPS.flatMap((g) => { const of = open.filter((i) => i.group === g); return of.length ? [el('h2', g === 'Overdue' ? 'overdue' : '', g), ...of.map(item)] : []; }));
+        ...GROUPS.flatMap((g) => { const of = open.filter((i) => i.group === g); return of.length ? [el('h2', g === 'Overdue' ? 'overdue' : '', g === 'Overdue' ? 'Date has passed' : g), ...of.map(item)] : []; }));
       for (const id of opened) { const box = document.querySelector(`[data-move="${CSS.escape(id)}"]`); if (box) box.open = true; }
       $('done-list').hidden = done.length === 0;
       $('done-count').textContent = `Done (${done.length})`;

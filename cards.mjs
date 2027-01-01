@@ -69,7 +69,20 @@ export function notArrived({ accounts, connections, today }) {
   });
 }
 
-// -> { total, cards: [{ id, bank, name, last_digits, left, minimum, due, days, covered, paid_on, since, next_on, state, until, said_on }] }, or null.
+// "Maple Bank Oak Card ··0077", so that two cards at one bank can't be mixed up. The bank's name isn't said twice.
+export const cardName = (c) => `${c.name.toLowerCase().startsWith(`${c.bank.split(' ')[0]} `.toLowerCase()) ? '' : `${c.bank} `}${c.name}${c.last_digits ? ` \u00b7\u00b7${c.last_digits}` : ''}`;
+const dateText = (d) => `${d.slice(5)}-${d.slice(0, 4)}`;
+// A due date that passed (D95). Nobody is told they missed a payment unless the bank says so and was read within a
+// day; otherwise only what Haven can see, and what it can't.
+export function passedText(c, nowMs) {
+  const fresh = c.read_at_ms !== null && nowMs - c.read_at_ms < DAY;
+  if (c.overdue === true && fresh) return `${c.bank} says a payment is overdue. Look at it in ${c.bank}'s own app.`;
+  if (c.covered) return `Nothing missed: you paid at least the minimum for ${dateText(c.due)}. This is what was left of that statement. ${c.bank} gives the next due date with the next statement.`;
+  if (c.overdue === false) return `The due date ${dateText(c.due)} has passed, and ${c.bank} says nothing is overdue.`;
+  return `The due date ${dateText(c.due)} has passed. This doesn't mean you missed it: ${c.last_paid_on ? `the last payment Haven can see is from ${dateText(c.last_paid_on)}, and a newer or second one can be missing here` : `${c.bank} doesn't tell Haven about payments`}. ${c.bank}'s own app is right.`;
+}
+
+// -> { total, cards: [{ id, bank, name, last_digits, left, minimum, due, days, overdue, read_at_ms, last_paid_on, covered, paid_on, since, next_on, state, until, said_on }] }, or null.
 // First what needs a look, then the one that is due first. What is said to be paid isn't in the total while there is still time.
 export function cardsDue(data) {
   // The next statement comes about a month after the last one.
@@ -80,6 +93,8 @@ export function cardsDue(data) {
     return {
       id: a.id, bank: b.name, name: a.name, last_digits: a.last_digits, left, minimum: left > 0 ? Math.min(Math.max(0, (s.minimum ?? 0) - paid), left) : 0, due: s.due, days: s.due ? Math.round((ms(s.due) - ms(data.today)) / DAY) : null,
       // The least to pay was paid after this statement: a due date that passed wasn't missed.
+      // overdue: what the bank itself says, true or false, or null if it says nothing. Haven never works it out (D95).
+      overdue: typeof s.overdue === 'boolean' ? s.overdue : null, read_at_ms: b.read_at_ms ?? null, last_paid_on: s.paid_on,
       covered: s.minimum !== null && paid > 0 && paid >= s.minimum, paid_on: paid > 0 ? s.paid_on : null, since: a.cents === null ? null : balance - left, next_on: s.on ? [monthOn(s.on)].find((d) => d > data.today) ?? null : null, ...said,
     };
   })).sort((a, b) => order(a) - order(b) || (a.due ?? '9').localeCompare(b.due ?? '9'));
