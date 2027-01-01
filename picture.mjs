@@ -14,8 +14,10 @@ const wholeMonths = (data) => whole(data, 6);
 // data: the answer of withShares()
 export function pictureOf(data) {
   const paid = data.payments.filter((p) => p.currency === '$' && !p.card), now = data.today.slice(0, 7), months = wholeMonths(data);
-  const accounts = (data.bank?.banks ?? []).flatMap((b) => b.accounts).filter((a) => a.currency === '$' && a.cents !== null), funds = (data.bank?.investments ?? []).flatMap((b) => b.accounts).filter((a) => a.currency === '$' && a.cents !== null);
-  const cash = sum(accounts.filter((a) => !a.card)), invested = sum(funds), crypto = funds.reduce((n, a) => n + (a.mix?.crypto ?? 0), 0), owed = sum(accounts.filter((a) => a.card));
+  const accounts = (data.bank?.banks ?? []).flatMap((b) => b.accounts).filter((a) => a.currency === '$' && a.cents !== null), there = (data.bank?.investments ?? []).flatMap((b) => b.accounts).filter((a) => a.currency === '$' && a.cents !== null);
+  // Savings at an investment company is cash (D99).
+  const funds = there.filter((a) => !a.cash), savings = there.filter((a) => a.cash);
+  const cash = sum(accounts.filter((a) => !a.card)) + sum(savings), invested = sum(funds), crypto = funds.reduce((n, a) => n + (a.mix?.crypto ?? 0), 0), owed = sum(accounts.filter((a) => a.card));
   // Bills of cards are in "owed" already once a card is connected.
   const bills = sum(data.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid && !(b.card && accounts.some((a) => a.card))));
   const by = months.map((month) => ({ month, name: monthName(month), cents: sum(paid.filter((p) => p.day.startsWith(month))) }));
@@ -24,9 +26,9 @@ export function pictureOf(data) {
   const today = DAY_OF(data.today), last = by.slice(-3).map((b) => b.month);
   const by_now = last.length ? Math.round(sum(paid.filter((p) => last.includes(p.day.slice(0, 7)) && DAY_OF(p.day) <= today)) / last.length) : null;
   return {
-    connected: accounts.length > 0 || funds.length > 0, cash, invested, crypto, has_invested: funds.length > 0, owed, bills, net: cash + invested - owed - bills,
+    connected: accounts.length > 0 || there.length > 0, cash, invested, crypto, has_invested: funds.length > 0, owed, bills, net: cash + invested - owed - bills,
     spent: sum(paid.filter((p) => p.day.startsWith(now))), by, usual, by_now,
-    cushion: usual > 0 && accounts.some((a) => !a.card) ? Math.max(0, cash - owed - bills) / usual : null,
+    cushion: usual > 0 && (savings.length > 0 || accounts.some((a) => !a.card)) ? Math.max(0, cash - owed - bills) / usual : null,
   };
 }
 

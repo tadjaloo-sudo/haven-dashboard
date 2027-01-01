@@ -17,11 +17,11 @@ export const directly = (state) => ({
 })[state] ?? [];
 // What an answer leads to, for the made-up day.
 export const nextState = (decision) => ({ yes: 'done', no: 'declined', later: 'later', undo: 'waiting' })[decision];
-// picked: Map of question id -> answer. -> what Save will do, in words
-export function summary(picked) {
+// picked: Map of question id -> answer. moves: ids of questions about a move. -> what Save will do, in words
+export function summary(picked, moves = new Set()) {
   const count = (d) => [...picked.values()].filter((x) => x === d).length;
-  const yes = count('yes'), no = count('no'), later = count('later');
-  const text = [yes && `add ${yes} to your Haven calendar`, no && `say no to ${no}`, later && `keep ${later} for later`].filter(Boolean).join(', ');
+  const move = [...picked].filter(([id, d]) => d === 'yes' && moves.has(id)).length, yes = count('yes') - move, no = count('no'), later = count('later');
+  const text = [yes && `add ${yes} to your Haven calendar`, move && `move ${move} in your Haven calendar`, no && `say no to ${no}`, later && `keep ${later} for later`].filter(Boolean).join(', ');
   return text && `${text[0].toUpperCase()}${text.slice(1)}. Not saved yet.`;
 }
 
@@ -75,10 +75,10 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
 
   function card(ask) {
     const link = emailButtons(el, { id: ask.email, title: ask.title, account: account() });
-    const question = { done: 'Added to your Haven calendar', declined: 'You said no, so nothing was added', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Add this to your Haven calendar?';
+    const question = ask.move ? { done: 'Moved in your Haven calendar', declined: 'You said no, so nothing was moved', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Has this moved? Change it in your Haven calendar?' : { done: 'Added to your Haven calendar', declined: 'You said no, so nothing was added', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Add this to your Haven calendar?';
     return el('div', 'package',
-      el('p', 'place', question), el('p', 'title', ask.title), el('p', 'due', ask.when), ask.place && el('p', 'place', ask.place),
-      ['waiting', 'later'].includes(ask.state) && el('p', 'note', `Found in an email. ${ask.note}`),
+      el('p', 'place', question), el('p', 'title', ask.title), ask.move ? el('p', 'due', `${ask.state === 'done' ? 'Now' : 'New'}: ${ask.when}`) : el('p', 'due', ask.when), ask.move && el('p', 'place', `${ask.state === 'done' ? 'Before' : 'In your calendar'}: ${ask.was}`), ask.place && el('p', 'place', ask.place),
+      ['waiting', 'later'].includes(ask.state) && el('p', 'note', `Found in an email. ${ask.note}${ask.move ? ' If it is a second appointment, say No, and Haven asks about that.' : ''}`),
       ask.state === 'later' && el('p', 'note', `You chose Later. It waits here until ${ask.until}.`),
       ask.state === 'declined' && el('p', 'note', `You can change your mind until ${ask.until}.`),
       ask.problem && el('p', 'hint', ask.problem),
@@ -106,7 +106,7 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
     group('asks-later', 'Later', of('later'));
     group('asks-no', 'You said no', of('declined'));
     $('asks-save').hidden = picked.size === 0;
-    $('asks-summary').textContent = busy ? 'One moment…' : summary(picked);
+    $('asks-summary').textContent = busy ? 'One moment…' : summary(picked, new Set(list.filter((a) => a.move).map((a) => a.id)));
     $('asks-save-button').textContent = `Save ${picked.size === 1 ? '1 answer' : `${picked.size} answers`}`;
     $('asks-save-button').disabled = busy;
     if (focused) document.querySelector(`[data-answer="${CSS.escape(focused)}"]`)?.focus();

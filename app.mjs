@@ -312,7 +312,7 @@ function draw() {
   notMine.draw(view.not_mine, shown === 'todo' || shown === 'info');
   const waiting = waitingAsks(view.asks);
   $('ask-hint').hidden = shown !== 0 || waiting.length === 0;
-  $('ask-hint-text').textContent = waiting.length === 1 ? `Haven asks: add ${waiting[0].title} to your calendar?` : `Haven has ${waiting.length} questions about your calendar.`;
+  $('ask-hint-text').textContent = waiting.length === 1 ? (waiting[0].move ? `Haven asks: has ${waiting[0].title} moved?` : `Haven asks: add ${waiting[0].title} to your calendar?`) : `Haven has ${waiting.length} questions about your calendar.`;
   $('soon').hidden = shown !== 0 || !view.todo;
   if (view.todo) todo.drawSoon(view.todo);
 
