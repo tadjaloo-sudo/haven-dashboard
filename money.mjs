@@ -96,10 +96,10 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     el('p', 'money-row', el('strong', '', p.name), el('span', '', dollars(p.cents, p.currency))),
     el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && !p.bank && 'You said it is paid', p.bank && 'Seen at your bank', p.not_seen && 'Only in an email, not seen at a connected bank', p.whole && (p.share === 'off' ? `Not counted: ${dollars(p.whole)}` : p.cents === 0 ? `Someone else's part: ${dollars(p.whole)}` : p.cents === p.whole ? 'Your share' : `Your share of ${dollars(p.whole)}`), p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
     el('div', 'money-tools', !p.card && typeOf(p), !p.card && !p.refund && button('quiet', p.whole ? 'Change share' : 'Shared or not mine?', () => startShare(p.name, p.whole ?? p.cents)), emailButtons(el, { id: p.email, title: p.name, account: account() })));
-  function group(id, name, total, items, budget = null) {
+  function group(id, name, total, items, budget = null, line = payment, note = null) {
     const row = el('span', 'money-row', el('span', '', name), el('span', '', total));
     if (!items.length) return el('div', 'money-group empty', row, budget && bar(budget));
-    const box = el('details', 'more money-group', el('summary', '', el('span', 'money-head', row, budget && bar(budget))), el('ul', 'payments', ...items.map(payment)));
+    const box = el('details', 'more money-group', el('summary', '', el('span', 'money-head', row, budget && bar(budget))), note && el('p', 'place', note), el('ul', 'payments', ...items.map(line)));
     box.open = opened.has(id);
     box.addEventListener('toggle', () => { if (box.open) opened.add(id); else opened.delete(id); });
     return box;
@@ -363,14 +363,15 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   function movedPart(month) {
     const moved = (data.bank?.moved ?? []).filter((x) => x.day.startsWith(month));
     if (!moved.length) return [];
-    return [el('h2', '', 'Moved or taken out'), el('p', 'place', 'Not in the total: transfers, payments to people, and cash. If one was spending, give it a type.'),
-      el('ul', 'payments', ...moved.map((x) => {
-        const select = el('select', '', ...[['none', 'Not spending'], ...Object.entries(data.categories)].map(([id, text]) => { const o = el('option', '', text); o.value = id; return o; }));
-        select.value = 'none';
-        select.setAttribute('aria-label', `Type of ${x.name}`);
-        select.addEventListener('change', () => withBank(async () => { await save({ money_name: x.name, category: select.value }); await read(); said = `${x.name} counts from now on.`; }, 'That could not be saved. Try again in a minute.'));
-        return el('li', 'payment', el('p', 'money-row', el('strong', '', x.name), el('span', '', dollars(x.cents, x.currency))), el('p', 'place', x.date), el('label', 'money-type', 'Type', select));
-      }))];
+    const line = (x) => {
+      const select = el('select', '', ...[['none', 'Not spending'], ...Object.entries(data.categories)].map(([id, text]) => { const o = el('option', '', text); o.value = id; return o; }));
+      select.value = 'none';
+      select.setAttribute('aria-label', `Type of ${x.name}`);
+      select.addEventListener('change', () => withBank(async () => { await save({ money_name: x.name, category: select.value }); await read(); said = `${x.name} counts from now on.`; }, 'That could not be saved. Try again in a minute.'));
+      return el('li', 'payment', el('p', 'money-row', el('strong', '', x.name), el('span', '', dollars(x.cents, x.currency))), el('p', 'place', x.date), el('label', 'money-type', 'Type', select));
+    };
+    return [group(`${month}moved`, `Moved or taken out (${moved.length})`, dollars(moved.reduce((sum, x) => sum + (x.currency === '$' ? x.cents : 0), 0)), moved, null, line,
+      'Not in the total: transfers, payments to people, and cash. If one was spending, give it a type.')];
   }
 
   // The lock (D85). locking: null, 'made' once the key is there but not tried, 'code' while the backup code is typed
