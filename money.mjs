@@ -321,11 +321,16 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     draw();
     changed();
   }
-  const connect = (again) => withBank(async () => { linking = (await bank({ start: true, ...(again && { again }) })).url; }, 'Plaid could not be reached. Try again in a minute.');
+  const connect = (again) => withBank(async () => {
+    const { url, result } = await bank({ start: true, ...(again && { again }) });
+    if (result === 'connected') { linking = null; await read(); return 'Your last sign-in was done already, so it is connected now.'; }
+    linking = url;
+  }, 'Plaid could not be reached. Try again in a minute.');
   const finish = () => withBank(async () => {
     const { result } = await bank({ finish: true });
     if (result === 'waiting') return 'Plaid says you are not done yet. Finish there, then tap this again.';
     linking = null;
+    data.bank.pending = false;
     await read();
     return result === 'connected' ? 'Connected. Older payments can take a few minutes: tap Read now later.' : 'Nothing was connected.';
   }, 'That did not work. Try again in a minute.');
@@ -334,7 +339,8 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const say = status('bank-said', bankSaid), { banks } = data.bank;
     const part = [el('h2', '', 'Your accounts')];
     if (!banks.length && lock && !lock.isOn()) return [...part, el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')];
-    if (!banks.length && !linking) part.push(el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'));
+    const waiting = linking || data.bank.pending;
+    if (!banks.length && !waiting) part.push(el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'));
     for (const b of banks) {
       const name = el('p', 'money-row', el('strong', '', b.name), b.read_at_ms ? el('span', 'place', `Read ${Date.now() - b.read_at_ms > 64_800_000 ? `${new Date(b.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : 'at '}${clock(b.read_at_ms)}`) : '');
       part.push(name, b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect(b.id))),
@@ -342,7 +348,10 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
         removing === b.id ? el('div', 'hint', `Stop reading ${b.name}? What came from it is deleted from Haven. Your bank account itself doesn't change. Connecting it again later uses up one more of the 10 connections Plaid gives for free.`, button('', 'Yes, disconnect', () => withBank(async () => { await bank({ remove: b.id }); removing = null; await read(); return 'Disconnected.'; }, 'That did not work, so it is still connected. Try again in a minute.')), button('', 'Cancel', () => { removing = null; draw(); }))
           : el('div', 'actions', button('quiet', 'Disconnect', () => { removing = b.id; draw(); })));
     }
-    if (linking) {
+    if (!linking && waiting) {
+      // Money was locked or the page loaded again while the person was at the bank.
+      part.push(el('p', '', 'You started to sign in at a bank. Did you finish there?'), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Start again', () => connect())));
+    } else if (linking) {
       const open = el('a', 'open-email', 'Open the sign-in at Plaid');
       Object.assign(open, { href: linking, target: '_blank', rel: 'noopener noreferrer' });
       part.push(el('p', '', 'Sign in on Plaid\'s page, then come back here.'), el('p', '', open), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Cancel', () => { linking = null; bankSaid = ''; draw(); })));
