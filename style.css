@@ -129,7 +129,9 @@ summary::-webkit-details-marker { display: none; }
 .tick[aria-checked="true"]::before { content: "\2713"; background: var(--free); border-color: var(--free); color: var(--bg); font-size: 18px; }
 .due { font-weight: 700; }
 .hint { background: var(--notice); color: #111; border-radius: 4px; padding: 8px 12px; margin-top: 8px; }
+.hint.missing { background: #c4121a; color: #fff; }
 .hint button { display: block; margin-top: 6px; border-color: #111; color: #111; }
+.hint.missing button { border-color: #fff; color: #fff; }
 .emails { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .open-email { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 .item.done .title { font-weight: 400; text-decoration: line-through; }
@@ -211,6 +213,8 @@ input { font: inherit; font-size: 18px; min-height: 48px; padding: 8px 12px; bor
 .looks li.little, .looks li.repeat { border-color: #d99a00; }
 .looks li.room { border-color: var(--free); }
 
+#money .payment.missing { border-left: 5px solid #c4121a; padding-left: 12px; }
+#money .missing-text, #money .payment.missing .money-row strong:last-child { color: light-dark(#c4121a, #ff8a85); }
 #money .payment.soon { border-left: 5px solid #d99a00; padding-left: 12px; }
 
 /* The map of a route (D72) */

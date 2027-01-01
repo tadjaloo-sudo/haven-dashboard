@@ -30,24 +30,6 @@ export function pictureOf(data) {
   };
 }
 
-// What each card wants, and when (D92): from its last statement, less what was paid since.
-// -> { total, minimum, cards: [{ bank, name, last_digits, left, minimum, due, days, paid_on, since, next_on }] }, or null. First the one that is due first.
-export function cardsDue(data) {
-  const dayMs = (d) => Date.parse(`${d}T12:00:00Z`);
-  // The next statement comes about a month after the last one.
-  const monthOn = (d) => { const [y, m, day] = d.split('-').map(Number), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m, Math.min(day, last), 12)).toISOString().slice(0, 10); };
-  const cards = (data.bank?.banks ?? []).flatMap((b) => b.accounts.filter((a) => a.card && a.currency === '$' && a.statement).map((a) => {
-    const s = a.statement, paid = s.paid_on && s.on && s.paid_on > s.on ? s.paid ?? 0 : 0, balance = a.cents === null ? Infinity : Math.max(0, a.cents);
-    // Never more than what is owed on the card in all
-    const left = Math.min(Math.max(0, s.cents - paid), balance);
-    return {
-      bank: b.name, name: a.name, last_digits: a.last_digits, left, minimum: left > 0 ? Math.min(Math.max(0, (s.minimum ?? 0) - paid), left) : 0, due: s.due, days: s.due ? Math.round((dayMs(s.due) - dayMs(data.today)) / 86_400_000) : null,
-      paid_on: paid > 0 ? s.paid_on : null, since: a.cents === null ? null : balance - left, next_on: s.on ? [monthOn(s.on)].find((d) => d > data.today) ?? null : null,
-    };
-  })).sort((a, b) => Number(b.left > 0) - Number(a.left > 0) || (a.due ?? '9').localeCompare(b.due ?? '9'));
-  return cards.length ? { total: cards.reduce((n, c) => n + c.left, 0), cards } : null;
-}
-
 // -> [{ kind: 'high' | 'little' | 'repeat' | 'room', text }], the most useful first. dollars: from money.mjs
 export function whereToLook(data, dollars) {
   const round = (cents) => dollars(Math.round(cents / 100) * 100).replace(/\.00$/, ''), months = wholeMonths(data), last = months.at(-1), before = months.slice(-4, -1);

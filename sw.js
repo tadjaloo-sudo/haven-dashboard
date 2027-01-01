@@ -5,24 +5,25 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "d7cc026ea6831e8e",
-  "app.mjs": "130d2eee32e6b7c0",
+  "app.mjs": "3faa8c07ae64b1ec",
   "asks.mjs": "502672d4e5534c56",
   "bank-done.html": "2bac9f6fe19461db",
+  "cards.mjs": "57497a706d4c5db7",
   "config.mjs": null,
   "icon.png": "ef344fa0815109bd",
-  "index.html": "b268f06fa1c68df5",
+  "index.html": "c554015e5050aa99",
   "lock.mjs": "1123a13db1f16bb4",
   "logic.mjs": "c2399c7d6bf26e02",
   "manifest.webmanifest": "83e56062abcaec03",
-  "money.mjs": "9c0a19a917802596",
+  "money.mjs": "2f02706a2ae912ac",
   "not-mine.mjs": "d00718736b63678b",
   "nudges.mjs": "c81164f47485c1d3",
   "offline.mjs": "d746813bc20945f6",
-  "picture.mjs": "1cf5fd248bd88f7d",
+  "picture.mjs": "6ce969df4cab5b1f",
   "route-map.mjs": "d47076c68efc6356",
   "session.mjs": "dab5c9a6722b8fc5",
   "shares.mjs": "c4e06a5df798401c",
-  "style.css": "91fa29bf8a64794f",
+  "style.css": "1a39f11b3d5b84ac",
   "todo.mjs": "5b054133271b8d8c",
   "walk.mjs": "3c8e664c75304197",
   "maplibre/maplibre-gl.css": "f93fe18e5d97ae02"
@@ -60,11 +61,11 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let message = {};
   try { message = event.data.json(); } catch { /* shown without its words */ }
-  event.waitUntil(self.registration.showNotification(String(message.title ?? 'Haven'), { body: String(message.body ?? 'Something is still open.'), icon: 'icon.png', data: message.show === 'day' ? 'day' : 'todo' }));
+  event.waitUntil(self.registration.showNotification(String(message.title ?? 'Haven'), { body: String(message.body ?? 'Something is still open.'), icon: 'icon.png', data: ['day', 'money'].includes(message.show) ? message.show : 'todo' }));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const show = event.notification.data === 'day' ? 'day' : 'todo';
+  const show = ['day', 'money'].includes(event.notification.data) ? event.notification.data : 'todo';
   event.waitUntil((async () => {
     const [page] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (!page) return self.clients.openWindow(`./#${show}`);

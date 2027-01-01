@@ -245,8 +245,12 @@ function drawCounts() {
     // Read aloud as part of the button's name
     badge.closest('button').setAttribute('aria-label', `${TITLES[tab] ?? 'Calendar'}${n ? `, ${n} waiting` : ''}`);
   }
-  $('money-hint').hidden = shown !== 0 || signs.length === 0;
-  $('money-hint-text').textContent = signs.map((s) => s.text).join(' ');
+  // What can't wait has its own red box.
+  const urgent = signs.filter((s) => s.level === 'missing'), others = signs.filter((s) => s.level !== 'missing');
+  for (const [id, list] of [['money-alert', urgent], ['money-hint', others]]) {
+    $(id).hidden = shown !== 0 || list.length === 0;
+    $(`${id}-text`).textContent = list.map((s) => s.text).join(' ');
+  }
 }
 
 const todosFirst = () => Boolean(view.days[0] && view.todo && isDayOver(view.days[0], now()) && nextTodos(view.todo).length);
@@ -389,7 +393,7 @@ function showDay(answer) {
   if (!opened && todosFirst()) shown = 'todo';
   opened = true;
   show('today');
-  if (['#todo', '#day'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : 'todo'; history.replaceState(null, '', location.pathname); }
+  if (['#todo', '#day', '#money'].includes(location.hash)) { shown = location.hash === '#day' ? 0 : location.hash.slice(1); history.replaceState(null, '', location.pathname); }
   draw();
 }
 
@@ -479,7 +483,7 @@ $('earlier').addEventListener('click', () => turn(-1));
 $('later').addEventListener('click', () => turn(1));
 $('to-today').addEventListener('click', () => { pick(0); $('when').focus(); });
 $('go-date').addEventListener('change', () => { if (view && /^\d{4}-\d\d-\d\d$/.test($('go-date').value)) { const next = dayTo($('go-date').value, todayDate()); pick(next.view, next.at); } });
-$('money-hint-button').addEventListener('click', () => { pick('money'); window.scrollTo(0, 0); $('tab-title').focus(); });
+for (const id of ['money-alert-button', 'money-hint-button']) $(id).addEventListener('click', () => { pick('money'); window.scrollTo(0, 0); $('tab-title').focus(); });
 $('see-tomorrow').addEventListener('click', () => { pick(1); $('when').focus(); });
 $('refresh').addEventListener('click', () => { checkSaid = ''; load(); });
 $('email-now').addEventListener('click', checkNow);
@@ -488,12 +492,12 @@ $('nudges-button').addEventListener('click', nudges.change);
 $('nudges-test').addEventListener('click', () => nudges.test());
 $('nudges-test-elevator').addEventListener('click', () => nudges.test('elevator'));
 // A nudge was tapped while the page was open.
-navigator.serviceWorker?.addEventListener('message', (e) => { if (['todo', 'day'].includes(e.data) && CONFIG && session.signedIn()) { shown = e.data === 'day' ? 0 : 'todo'; opened = true; load(); } });
+navigator.serviceWorker?.addEventListener('message', (e) => { if (['todo', 'day', 'money'].includes(e.data) && CONFIG && session.signedIn()) { shown = e.data === 'day' ? 0 : e.data; opened = true; load(); } });
 $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); lock.forget(); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); lock.forget(); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-alert-text', 'money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');
