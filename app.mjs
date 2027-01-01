@@ -77,9 +77,10 @@ async function saveTodo({ id, calendar }, done, paid, cents) {
 // The made-up day has one made-up bank to connect.
 function pretendBank(change) {
   const b = view.money.bank;
-  if (change.start) return { ok: true, url: 'https://plaid.com/' };
-  if (change.finish) { b.banks = structuredClone(view.money.pretend_banks); return { ok: true, result: 'connected' }; }
-  if (change.remove) b.banks = b.banks.filter((x) => x.id !== change.remove);
+  const list = change.sort === 'investments' ? 'investments' : 'banks';
+  if (change.start) { if (!change.again) b.next = list; return { ok: true, url: 'https://plaid.com/' }; }
+  if (change.finish) { if (b.next) b[b.next] = structuredClone(view.money[`pretend_${b.next}`]); delete b.next; return { ok: true, result: 'connected' }; }
+  if (change.remove) for (const l of ['banks', 'investments']) b[l] = b[l].filter((x) => x.id !== change.remove);
   return { ok: true };
 }
 // The made-up day keeps its own payments.

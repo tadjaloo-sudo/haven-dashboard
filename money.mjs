@@ -59,7 +59,7 @@ export function budgetSigns(data) {
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
 export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true }) {
-  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', removing = null;
+  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null;
   const opened = new Set();
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -310,7 +310,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     button('', 'Yes, still the same', () => { const { key: k, ...same } = share; keepShare({ ...same, total: whole, from: day }); }),
     button('', 'No, change it', () => { startShare(share.name); sharing.total = plainAmount(whole); sharing.from = day; draw(); $('share-cents').focus(); }));
 
-  // Connected banks (D86). linking: the address of the sign-in at Plaid, once Haven has it
+  // Connected banks (D86). linking: { url, sort } of the sign-in at Plaid, once Haven has it
   async function withBank(work, failed) {
     if (bankBusy) return;
     bankBusy = true;
@@ -321,42 +321,55 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     draw();
     changed();
   }
-  const connect = (again) => withBank(async () => {
-    const { url, result } = await bank({ start: true, ...(again && { again }) });
+  // ask: { sort: 'investments' }, { again: id } or { again: id, choose: true }; nothing for another bank or card
+  const connect = (ask = {}) => { bankAt = ask.again ? sortOf(ask.again) : ask.sort; return withBank(async () => {
+    const { url, result } = await bank({ start: true, ...ask });
     if (result === 'connected') { linking = null; await read(); return 'Your last sign-in was done already, so it is connected now.'; }
-    linking = url;
-  }, 'Plaid could not be reached. Try again in a minute.');
+    linking = { url, sort: bankAt };
+  }, 'Plaid could not be reached. Try again in a minute.'); };
+  const sortOf = (id) => (data.bank.investments.some((b) => b.id === id) ? 'investments' : 'money');
   const finish = () => withBank(async () => {
     const { result } = await bank({ finish: true });
     if (result === 'waiting') return 'Plaid says you are not done yet. Finish there, then tap this again.';
     linking = null;
-    data.bank.pending = false;
+    delete data.bank.pending;
     await read();
-    return result === 'connected' ? 'Connected. Older payments can take a few minutes: tap Read now later.' : 'Nothing was connected.';
+    return result === 'connected' ? 'Connected. It can take a few minutes until everything is there: tap Read now later.' : 'Nothing was connected.';
   }, 'That did not work. Try again in a minute.');
+  const MIX = { funds: 'Funds', stocks: 'Stocks', bonds: 'Bonds', crypto: 'Crypto', cash: 'Cash', other: 'Other' };
+  const mixOf = (a) => Object.entries(MIX).filter(([id]) => a.mix?.[id]).map(([id, name]) => `${name} ${dollars(a.mix[id], a.currency)}`).join(', ');
+  function connected(b) {
+    const read = b.read_at_ms && el('span', 'place', `Read ${Date.now() - b.read_at_ms > 64_800_000 ? `${new Date(b.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : 'at '}${clock(b.read_at_ms)}`);
+    return [el('p', 'money-row', el('strong', '', b.name), read), b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect({ again: b.id }))),
+      el('ul', 'payments', ...b.accounts.map((a) => el('li', 'payment', el('p', 'money-row', el('span', '', `${a.name}${a.last_digits ? ` ··${a.last_digits}` : ''}`), el('strong', '', a.cents === null ? 'No value given' : dollars(a.cents, a.currency))), a.card && el('p', 'place', 'Owed on this card'), mixOf(a) && el('p', 'place', mixOf(a))))),
+      removing === b.id ? el('div', 'hint', `Stop reading ${b.name}? What came from it is deleted from Haven. Your account itself doesn't change. Connecting it again later uses up one more of the 10 connections Plaid gives for free.`, button('', 'Yes, disconnect', () => withBank(async () => { await bank({ remove: b.id }); removing = null; await read(); return 'Disconnected.'; }, 'That did not work, so it is still connected. Try again in a minute.')), button('', 'Cancel', () => { removing = null; draw(); }))
+        : el('div', 'actions', button('quiet', 'Add or remove accounts', () => connect({ again: b.id, choose: true })), button('quiet', 'Disconnect', () => { removing = b.id; draw(); }))];
+  }
+  // The sign-in that is under way, or the button to start one. sort: 'money' or 'investments'
+  function signIn(sort, text) {
+    const busy = linking ?? data.bank.pending, { banks, investments } = data.bank, say = status('bank-said', bankSaid);
+    if (busy && busy.sort !== sort) return [];
+    if (busy) bankAt = sort;
+    if (linking) {
+      const open = el('a', 'open-email', 'Open the sign-in at Plaid');
+      Object.assign(open, { href: linking.url, target: '_blank', rel: 'noopener noreferrer' });
+      const copy = button('quiet', 'Copy link', async () => { try { await navigator.clipboard.writeText(linking.url); bankSaid = 'Copied. Paste it in the browser on your computer.'; } catch { bankSaid = 'Press and hold the link above, then choose Copy Link.'; } draw(); });
+      return [el('p', '', 'Sign in on Plaid\'s page, then come back here.'), el('p', '', open), el('p', 'place', 'If the bank\'s own app opens on this phone, use a computer instead: copy the link and open it there. It works for 30 minutes.'), copy, say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Cancel', () => { linking = null; delete data.bank.pending; bankSaid = ''; draw(); }))];
+    }
+    // Money was locked or the page loaded again while the person was at the bank.
+    if (busy) return [el('p', '', 'You started to sign in at a bank. Did you finish there?'), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Start again', () => connect(busy.again ? { again: busy.again, choose: true } : { sort })))];
+    const readNow = (sort === 'money' ? banks.length > 0 : banks.length === 0 && investments.length > 0) && button('quiet', 'Read now', () => withBank(async () => { const { failed } = await bank({ read: true }); await read(); return failed ? 'Not every account could be read. Try again later.' : 'Up to date.'; }, 'That did not work. Try again in a minute.'));
+    return [sort === bankAt && say, el('div', 'actions', button('', text, () => connect({ sort })), readNow)];
+  }
   function bankPart() {
     if (!data.bank) return [];
-    const say = status('bank-said', bankSaid), { banks } = data.bank;
-    const part = [el('h2', '', 'Your accounts')];
-    if (!banks.length && lock && !lock.isOn()) return [...part, el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')];
-    const waiting = linking || data.bank.pending;
-    if (!banks.length && !waiting) part.push(el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'));
-    for (const b of banks) {
-      const name = el('p', 'money-row', el('strong', '', b.name), b.read_at_ms ? el('span', 'place', `Read ${Date.now() - b.read_at_ms > 64_800_000 ? `${new Date(b.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : 'at '}${clock(b.read_at_ms)}`) : '');
-      part.push(name, b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect(b.id))),
-        el('ul', 'payments', ...b.accounts.map((a) => el('li', 'payment', el('p', 'money-row', el('span', '', `${a.name}${a.last_digits ? ` ··${a.last_digits}` : ''}`), el('strong', '', a.cents === null ? '' : dollars(a.cents, a.currency))), a.card && el('p', 'place', 'Owed on this card')))),
-        removing === b.id ? el('div', 'hint', `Stop reading ${b.name}? What came from it is deleted from Haven. Your bank account itself doesn't change. Connecting it again later uses up one more of the 10 connections Plaid gives for free.`, button('', 'Yes, disconnect', () => withBank(async () => { await bank({ remove: b.id }); removing = null; await read(); return 'Disconnected.'; }, 'That did not work, so it is still connected. Try again in a minute.')), button('', 'Cancel', () => { removing = null; draw(); }))
-          : el('div', 'actions', button('quiet', 'Disconnect', () => { removing = b.id; draw(); })));
-    }
-    if (!linking && waiting) {
-      // Money was locked or the page loaded again while the person was at the bank.
-      part.push(el('p', '', 'You started to sign in at a bank. Did you finish there?'), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Start again', () => connect())));
-    } else if (linking) {
-      const open = el('a', 'open-email', 'Open the sign-in at Plaid');
-      Object.assign(open, { href: linking, target: '_blank', rel: 'noopener noreferrer' });
-      part.push(el('p', '', 'Sign in on Plaid\'s page, then come back here.'), el('p', '', open), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Cancel', () => { linking = null; bankSaid = ''; draw(); })));
-    } else part.push(say, el('div', 'actions', button('', banks.length ? 'Connect another' : 'Connect a bank or card', () => connect()), banks.length > 0 && button('quiet', 'Read now', () => withBank(async () => { const { failed } = await bank({ read: true }); await read(); return failed ? 'Not every bank could be read. Try again later.' : 'Up to date.'; }, 'That did not work. Try again in a minute.'))));
-    return part.filter(Boolean);
+    const { banks, investments } = data.bank, start = el('h2', '', 'Your accounts');
+    if (!banks.length && !investments.length && lock && !lock.isOn()) return [start, el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')];
+    const worth = investments.flatMap((b) => b.accounts).filter((a) => a.cents !== null && a.currency === '$');
+    return [start, !banks.length && el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'), ...banks.flatMap(connected), ...signIn('money', banks.length ? 'Connect another' : 'Connect a bank or card'),
+      el('h2', '', 'Investments'), el('p', 'place', investments.length ? 'Only to look at: not in your spending, budget or plan. The values are usually from the last day the markets were open.' : 'See what your investment accounts are worth, apart from your spending, budget and plan. Haven can\'t buy or sell anything.'),
+      worth.length > 0 && el('p', 'money-row', el('strong', '', 'All together'), el('strong', '', dollars(worth.reduce((sum, a) => sum + a.cents, 0)))),
+      ...investments.flatMap(connected), ...signIn('investments', investments.length ? 'Connect another investment account' : 'Connect an investment account')].filter(Boolean);
   }
   const sameAsk = (a) => el('div', 'hint', `${dollars(a.cents, a.currency)}: is ${a.bank_name} at your bank (${a.bank_date}) the same payment as ${a.email_name} in your email (${a.email_date})? Until you say, both count.`,
     ...[['Yes, the same', true], ['No, two payments', false]].map(([text, same]) => button('', text, () => withBank(async () => { await save({ bank_same: { bank: a.bank, email: a.email, same } }); await read(); }, 'That could not be saved. Try again in a minute.'))));

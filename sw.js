@@ -5,7 +5,7 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "9399d0616b05869b",
-  "app.mjs": "41025822d45c725a",
+  "app.mjs": "15a35d7cd47e5de3",
   "asks.mjs": "502672d4e5534c56",
   "bank-done.html": "2bac9f6fe19461db",
   "config.mjs": null,
@@ -14,7 +14,7 @@ const FILES = {
   "lock.mjs": "1123a13db1f16bb4",
   "logic.mjs": "a0be0821f4d3f4d5",
   "manifest.webmanifest": "83e56062abcaec03",
-  "money.mjs": "5d40e50ff1b9b8af",
+  "money.mjs": "a704bb351d026822",
   "not-mine.mjs": "d00718736b63678b",
   "nudges.mjs": "c81164f47485c1d3",
   "offline.mjs": "d746813bc20945f6",
