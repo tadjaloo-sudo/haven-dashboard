@@ -58,8 +58,8 @@ export function budgetSigns(data) {
 // load(): asks Haven -> the answer of moneyView(). save(change): keeps a budget or a type, or throws.
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
-export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, lock = null, isOpen = () => true }) {
-  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null;
+export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true }) {
+  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', removing = null;
   const opened = new Set();
   const button = (className, text, onClick) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -75,10 +75,10 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const same = data.payments.filter((x) => key(x.name) === key(p.name)), before = same.map((x) => x.category);
     same.forEach((x) => { x.category = category; });
     opened.add(`${month ?? data.today.slice(0, 7)}${category}`);
-    said = `${p.name} is now under ${data.categories[category]}, also from now on.`;
+    said = category === 'none' ? `${p.name} isn't counted any more.` : `${p.name} is now under ${data.categories[category]}, also from now on.`;
     draw();
     changed();
-    try { await save({ money_name: p.name, category }); } catch {
+    try { await save({ money_name: p.name, category }); if (category === 'none' || before.includes('none')) { await read(); draw(); changed(); } } catch {
       same.forEach((x, i) => { x.category = before[i]; });
       said = 'That could not be saved. Try again in a minute.';
       draw();
@@ -86,7 +86,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     }
   }
   function typeOf(p) {
-    const select = el('select', '', ...Object.entries(data.categories).map(([id, name]) => { const o = el('option', '', name); o.value = id; return o; }));
+    const select = el('select', '', ...Object.entries({ ...data.categories, ...(data.bank?.banks.length && { none: 'Not spending' }) }).map(([id, name]) => { const o = el('option', '', name); o.value = id; return o; }));
     select.value = p.category;
     select.setAttribute('aria-label', `Type of ${p.name}`);
     select.addEventListener('change', () => setCategory(p, select.value));
@@ -94,7 +94,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   }
   const payment = (p) => el('li', `payment${p.refund ? ' back' : ''}`,
     el('p', 'money-row', el('strong', '', p.name), el('span', '', dollars(p.cents, p.currency))),
-    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && 'You said it is paid', p.whole && (p.share === 'off' ? `Not counted: ${dollars(p.whole)}` : p.cents === 0 ? `Someone else's part: ${dollars(p.whole)}` : p.cents === p.whole ? 'Your share' : `Your share of ${dollars(p.whole)}`), p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
+    el('p', 'place', [p.date, p.refund && 'Money back', p.confirmed && !p.bank && 'You said it is paid', p.bank && 'Seen at your bank', p.not_seen && 'Only in an email, not seen at a connected bank', p.whole && (p.share === 'off' ? `Not counted: ${dollars(p.whole)}` : p.cents === 0 ? `Someone else's part: ${dollars(p.whole)}` : p.cents === p.whole ? 'Your share' : `Your share of ${dollars(p.whole)}`), p.twice && 'Same amount on or near this day: maybe counted twice'].filter(Boolean).join('. ')),
     el('div', 'money-tools', !p.card && typeOf(p), !p.card && !p.refund && button('quiet', p.whole ? 'Change share' : 'Shared or not mine?', () => startShare(p.name, p.whole ?? p.cents)), emailButtons(el, { id: p.email, title: p.name, account: account() })));
   function group(id, name, total, items, budget = null) {
     const row = el('span', 'money-row', el('span', '', name), el('span', '', total));
@@ -310,6 +310,60 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     button('', 'Yes, still the same', () => { const { key: k, ...same } = share; keepShare({ ...same, total: whole, from: day }); }),
     button('', 'No, change it', () => { startShare(share.name); sharing.total = plainAmount(whole); sharing.from = day; draw(); $('share-cents').focus(); }));
 
+  // Connected banks (D86). linking: the address of the sign-in at Plaid, once Haven has it
+  async function withBank(work, failed) {
+    if (bankBusy) return;
+    bankBusy = true;
+    bankSaid = 'One moment…';
+    draw();
+    try { bankSaid = await work() ?? ''; } catch (error) { bankSaid = error.message === 'offline' ? 'That needs internet.' : failed; }
+    bankBusy = false;
+    draw();
+    changed();
+  }
+  const connect = (again) => withBank(async () => { linking = (await bank({ start: true, ...(again && { again }) })).url; }, 'Plaid could not be reached. Try again in a minute.');
+  const finish = () => withBank(async () => {
+    const { result } = await bank({ finish: true });
+    if (result === 'waiting') return 'Plaid says you are not done yet. Finish there, then tap this again.';
+    linking = null;
+    await read();
+    return result === 'connected' ? 'Connected. Older payments can take a few minutes: tap Read now later.' : 'Nothing was connected.';
+  }, 'That did not work. Try again in a minute.');
+  function bankPart() {
+    if (!data.bank) return [];
+    const say = status('bank-said', bankSaid), { banks } = data.bank;
+    const part = [el('h2', '', 'Your accounts')];
+    if (!banks.length && lock && !lock.isOn()) return [...part, el('p', '', data.bank.hidden ? 'Your banks are still connected, but hidden while Money has no lock. Turn the lock on again (at the end of this page) to see or disconnect them.' : 'Once Money is locked with Face ID (at the end of this page), you can connect a bank or card here.')];
+    if (!banks.length && !linking) part.push(el('p', '', 'Connect a bank or card, so that Haven also counts what no email tells of. Haven can only look: it can\'t move money, and never sees your password.'));
+    for (const b of banks) {
+      const name = el('p', 'money-row', el('strong', '', b.name), b.read_at_ms ? el('span', 'place', `Read ${Date.now() - b.read_at_ms > 64_800_000 ? `${new Date(b.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : 'at '}${clock(b.read_at_ms)}`) : '');
+      part.push(name, b.sign_in && el('p', 'hint', `${b.name} wants you to sign in again. Until then nothing new comes in.`, button('', 'Sign in again', () => connect(b.id))),
+        el('ul', 'payments', ...b.accounts.map((a) => el('li', 'payment', el('p', 'money-row', el('span', '', `${a.name}${a.last_digits ? ` ··${a.last_digits}` : ''}`), el('strong', '', a.cents === null ? '' : dollars(a.cents, a.currency))), a.card && el('p', 'place', 'Owed on this card')))),
+        removing === b.id ? el('div', 'hint', `Stop reading ${b.name}? What came from it is deleted from Haven. Your bank account itself doesn't change. Connecting it again later uses up one more of the 10 connections Plaid gives for free.`, button('', 'Yes, disconnect', () => withBank(async () => { await bank({ remove: b.id }); removing = null; await read(); return 'Disconnected.'; }, 'That did not work, so it is still connected. Try again in a minute.')), button('', 'Cancel', () => { removing = null; draw(); }))
+          : el('div', 'actions', button('quiet', 'Disconnect', () => { removing = b.id; draw(); })));
+    }
+    if (linking) {
+      const open = el('a', 'open-email', 'Open the sign-in at Plaid');
+      Object.assign(open, { href: linking, target: '_blank', rel: 'noopener noreferrer' });
+      part.push(el('p', '', 'Sign in on Plaid\'s page, then come back here.'), el('p', '', open), say, el('div', 'actions', button('go', 'I have signed in', finish), button('quiet', 'Cancel', () => { linking = null; bankSaid = ''; draw(); })));
+    } else part.push(say, el('div', 'actions', button('', banks.length ? 'Connect another' : 'Connect a bank or card', () => connect()), banks.length > 0 && button('quiet', 'Read now', () => withBank(async () => { const { failed } = await bank({ read: true }); await read(); return failed ? 'Not every bank could be read. Try again later.' : 'Up to date.'; }, 'That did not work. Try again in a minute.'))));
+    return part.filter(Boolean);
+  }
+  const sameAsk = (a) => el('div', 'hint', `${dollars(a.cents, a.currency)}: is ${a.bank_name} at your bank (${a.bank_date}) the same payment as ${a.email_name} in your email (${a.email_date})? Until you say, both count.`,
+    ...[['Yes, the same', true], ['No, two payments', false]].map(([text, same]) => button('', text, () => withBank(async () => { await save({ bank_same: { bank: a.bank, email: a.email, same } }); await read(); }, 'That could not be saved. Try again in a minute.'))));
+  function movedPart(month) {
+    const moved = (data.bank?.moved ?? []).filter((x) => x.day.startsWith(month));
+    if (!moved.length) return [];
+    return [el('h2', '', 'Moved or taken out'), el('p', 'place', 'Not in the total: transfers, payments to people, and cash. If one was spending, give it a type.'),
+      el('ul', 'payments', ...moved.map((x) => {
+        const select = el('select', '', ...[['none', 'Not spending'], ...Object.entries(data.categories)].map(([id, text]) => { const o = el('option', '', text); o.value = id; return o; }));
+        select.value = 'none';
+        select.setAttribute('aria-label', `Type of ${x.name}`);
+        select.addEventListener('change', () => withBank(async () => { await save({ money_name: x.name, category: select.value }); await read(); said = `${x.name} counts from now on.`; }, 'That could not be saved. Try again in a minute.'));
+        return el('li', 'payment', el('p', 'money-row', el('strong', '', x.name), el('span', '', dollars(x.cents, x.currency))), el('p', 'place', x.date), el('label', 'money-type', 'Type', select));
+      }))];
+  }
+
   // The lock (D85). locking: null, 'made' once the key is there but not tried, 'code' while the backup code is typed
   async function attempt(work, failed) {
     if (trying) return;
@@ -363,16 +417,18 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const toPay = shown.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
     $('money-body').replaceChildren(
       el('div', 'stepper', arrow('money-back', '\u2039', 'Month before', at + 1), select, arrow('money-ahead', '\u203a', 'Month after', at - 1)),
-      ...(m.current && !sharing ? shown.share_asks.map(shareAsk) : []),
+      ...(m.current && !sharing ? [...shown.share_asks.map(shareAsk), ...(shown.bank?.asks ?? []).map(sameAsk)] : []),
       el('p', 'money-total', dollars(m.total)),
-      el('p', 'place', m.current ? 'Paid so far this month, by email' : 'Paid that month, by email'),
+      el('p', 'place', `${m.current ? 'Paid so far this month' : 'Paid that month'}, by email${data.bank?.banks.length ? ' and bank' : ''}`),
       ...(m.budget ? [bar(m.budget)] : []),
       ...(m.current ? [el('div', 'actions', budgetBox())] : []), status('money-said', said),
       ...m.groups.map((g) => group(`${m.month}${g.id}`, g.name, dollars(g.cents), g.items, g.budget)),
       ...(m.groups.length === 0 ? [el('p', 'free', 'Nothing found for this month')] : []),
       ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : []),
       ...(m.cards.by.length || m.cards.budget ? [el('h2', '', 'Paid to credit cards'), el('p', 'place', 'Not in the total above: what you bought with them counts there.'), el('p', 'money-row', el('strong', '', 'All cards'), el('strong', '', dollars(m.cards.cents))), ...(m.cards.budget ? [bar(m.cards.budget)] : []), ...m.cards.by.map((c) => group(`${m.month}card${c.name}`, c.name, dollars(c.cents), c.items))] : []),
+      ...movedPart(m.month),
       ...(m.current ? [
+        ...bankPart(),
         ...sharePart(shown),
         el('h2', '', 'Your plan'), ...planPart(),
         el('h2', '', 'Still to pay'),
@@ -413,7 +469,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       if (!editing && !planning && !sharing) draw();
       changed();
     },
-    forget() { data = null; locking = null; backup = null; lockSaid = ''; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
+    forget() { data = null; locking = null; backup = null; lockSaid = ''; linking = null; bankSaid = ''; removing = null; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
   };
   return api;
 }

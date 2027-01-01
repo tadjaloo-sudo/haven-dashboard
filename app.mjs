@@ -36,7 +36,7 @@ const routeMap = createRouteMap({
   read: async (square) => { const r = await fetch(`streets/${square}.json`); if (r.ok) return r.json(); if (r.status === 404) return []; throw new Error('not read'); },
 });
 const lock = createLock({ pretend: !CONFIG, personId: () => session?.id() ?? null, ask: (change) => askHaven('', change), refresh: async () => { try { if (await askHaven('?view=money')) lock.gone(); } catch (error) { if (error.status !== 423) throw error; } } });
-const money = createMoney({ $, el, lock, isOpen: () => shown === 'money', account: () => session?.email() ?? null, load: loadMoney, saved: () => (CONFIG && !lock.isOn() ? offline.money() : null), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
+const money = createMoney({ $, el, lock, clock: (ms) => clock(ms, view), bank: async (change) => { if (!CONFIG) return pretendBank(change); const answer = await askHaven('', change, 'bank'); if (!answer) throw new Error('not signed in'); return answer; }, isOpen: () => shown === 'money', account: () => session?.email() ?? null, load: loadMoney, saved: () => (CONFIG && !lock.isOn() ? offline.money() : null), changed: () => { if (view) drawCounts(); }, save: async (change) => { if (CONFIG && !(await askHaven('', change))) throw new Error('not signed in'); } });
 async function loadMoney() {
   if (!CONFIG) return view.money;
   if (lock.isOn()) offline.dropMoney(false);
@@ -73,6 +73,14 @@ async function saveTodo({ id, calendar }, done, paid, cents) {
     }
   }
   if (view.money_on) money.open();
+}
+// The made-up day has one made-up bank to connect.
+function pretendBank(change) {
+  const b = view.money.bank;
+  if (change.start) return { ok: true, url: 'https://plaid.com/' };
+  if (change.finish) { b.banks = structuredClone(view.money.pretend_banks); return { ok: true, result: 'connected' }; }
+  if (change.remove) b.banks = b.banks.filter((x) => x.id !== change.remove);
+  return { ok: true };
 }
 // The made-up day keeps its own payments.
 function pretendPaid(id, done, paid, typed) {
@@ -341,13 +349,13 @@ function show(which) {
 }
 
 // -> the answer, or null if the person has to sign in. Throws 'offline' if Haven can't be reached at all.
-async function askHaven(query = '', change = null) {
+async function askHaven(query = '', change = null, part = 'today') {
   let r = null;
   try {
     const token = await session.token();
-    r = token && await fetch(`${CONFIG.url}/functions/v1/today${query}`, {
+    r = token && await fetch(`${CONFIG.url}/functions/v1/${part}${query}`, {
       headers: { authorization: `Bearer ${token}`, apikey: CONFIG.key, ...(lock.token() && { 'x-haven-money': lock.token() }), ...(change && { 'content-type': 'application/json' }) }, cache: 'no-store',
-      signal: AbortSignal.timeout(change?.check_email ? CHECK_MS : change ? POST_MS : GET_MS),
+      signal: AbortSignal.timeout(change?.check_email || part === 'bank' ? CHECK_MS : change ? POST_MS : GET_MS),
       ...(change && { method: 'POST', body: JSON.stringify(change) }),
     });
   } catch {
