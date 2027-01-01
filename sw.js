@@ -15,7 +15,7 @@ const FILES = {
   "lock.mjs": "1123a13db1f16bb4",
   "logic.mjs": "c2399c7d6bf26e02",
   "manifest.webmanifest": "83e56062abcaec03",
-  "money.mjs": "740a8e80cd92c1d8",
+  "money.mjs": "85e7ae09c48008e3",
   "not-mine.mjs": "d00718736b63678b",
   "nudges.mjs": "c81164f47485c1d3",
   "offline.mjs": "d746813bc20945f6",

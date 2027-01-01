@@ -61,7 +61,7 @@ export function budgetSigns(data) {
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
 export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true, folds = globalThis.localStorage }) {
-  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null, cardSaid = '';
+  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null, cardSaid = '', cardFailed = null;
   const opened = new Set();
   // Which parts of the page are open stays on this device: only their names, nothing of what is in them.
   const FOLDS = 'haven-money-folds';
@@ -408,6 +408,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   // "I paid it" (D94): no more signs for that card, until the payment doesn't show up in time or a new statement comes
   async function setPaid(c, paid) {
     const a = data.bank.banks.flatMap((b) => b.accounts).find((x) => x.id === c.id), before = a.said_paid;
+    cardFailed = null;
     a.said_paid = paid ? sayPaid(a, data.today) : null;
     cardSaid = paid ? `${cardName(c)} is marked as paid. Haven checks until ${dateText(waitsUntil(data.today))} that it arrived. Undo is under "Marked as paid".` : `${cardName(c)} is back on the list.`;
     draw();
@@ -416,11 +417,15 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     changed();
     try { await save({ card_paid: { card: c.id, paid } }); } catch {
       a.said_paid = before;
-      cardSaid = 'That could not be saved. Try again in a minute.';
+      cardSaid = '';
+      cardFailed = c.id;
       draw();
+      $('card-failed')?.scrollIntoView({ block: 'center' });
       changed();
     }
   }
+  // Next to the button that was tapped, so that it can't be missed
+  const failedNote = () => { const p = el('p', 'overdue missing-text', 'Haven couldn\'t save that, so nothing changed. Try again in a minute.'); p.id = 'card-failed'; p.setAttribute('role', 'alert'); return p; };
   function paidButton(c) {
     if (!c.id || c.left === 0) return null;
     const waiting = c.state === 'waiting', b = button(waiting ? 'quiet' : '', waiting ? 'Undo' : late(c) ? 'I checked, it\'s paid' : 'I paid it', () => setPaid(c, !waiting));
@@ -434,7 +439,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     if (!due && !asks.length) return [];
     // What is said to be paid leaves the list. It comes back in red if it doesn't show up, or with a new statement.
     const away = (c) => c.state === 'waiting' || (c.state === 'arrived' && c.left === 0), here = due?.cards.filter((c) => !away(c)) ?? [], gone = due?.cards.filter(away) ?? [];
-    const row = (c) => el('li', `payment${late(c) ? ' missing' : !away(c) && c.left > 0 && c.days !== null && c.days <= 5 ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), ...say(c).map((t, i) => el('p', i ? 'place' : late(c) ? 'overdue missing-text' : '', t)), paidButton(c));
+    const row = (c) => el('li', `payment${late(c) ? ' missing' : !away(c) && c.left > 0 && c.days !== null && c.days <= 5 ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), ...say(c).map((t, i) => el('p', i ? 'place' : late(c) ? 'overdue missing-text' : '', t)), paidButton(c), cardFailed === c.id && failedNote());
     const say = (c) => [
       c.state === 'waiting' ? `You said on ${dateText(c.said_on)} that it's paid. Haven checks until ${dateText(c.until)} that it arrived.`
         : c.state === 'missing' ? `You said on ${dateText(c.said_on)} that it's paid, but ${c.bank} doesn't show a payment yet. It can still be on its way. Check with ${c.bank}.`
