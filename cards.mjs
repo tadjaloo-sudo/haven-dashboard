@@ -82,7 +82,35 @@ export function passedText(c, nowMs) {
   return `The due date ${dateText(c.due)} has passed. This doesn't mean you missed it: ${c.last_paid_on ? `the last payment Haven can see is from ${dateText(c.last_paid_on)}, and a newer or second one can be missing here` : `${c.bank} doesn't tell Haven about payments`}. ${c.bank}'s own app is right.`;
 }
 
-// -> { total, cards: [{ id, bank, name, last_digits, left, minimum, due, days, overdue, read_at_ms, last_paid_on, covered, paid_on, since, next_on, state, until, said_on }] }, or null.
+// When a card shows at the top (D96). paydays: days from the person's calendar, or none if it couldn't be read.
+const SOON = 7, LAST_CALL = 2; // days before it is due
+const before = (day, n) => text(ms(day) - n * DAY), after = (paydays, day) => paydays.filter((p) => p > day).sort()[0] ?? null;
+// Everything due until the next payday is paid from the last one; anything else shows a week before.
+// Only if the payday after it is known too: the calendar is read for some weeks ahead.
+export const showsFrom = (due, paydays) => { const last = paydays.some((p) => p >= due) ? paydays.filter((p) => p < due).sort().at(-1) : null; return [last, before(due, SOON)].filter(Boolean).sort()[0]; };
+// An acknowledged card comes back on the next payday, or a week before it is due if that payday isn't before the due
+// date. If that week has begun already: two days before, and at the latest the day after.
+export function backOn(due, seenOn, paydays) {
+  const payday = after(paydays, seenOn);
+  if (payday && payday < due) return payday;
+  return [before(due, SOON), before(due, LAST_CALL)].find((d) => d > seenOn) ?? text(ms(seenOn) + DAY);
+}
+function placeOf(a, { left, due, state, covered, today, paydays }) {
+  const none = { top: false, seen_on: null, back_on: null, shows_on: null };
+  if (state === 'missing' || state === 'unread') return { ...none, top: true };
+  if (left === 0 || state === 'waiting' || !due) return none;
+  // A due date that passed with the minimum paid: nothing to do until the next statement.
+  if (due < today && covered) return none;
+  const seen = a.seen?.statement === markOf(a.statement) ? a.seen.day : null, back_on = seen && backOn(due, seen, paydays);
+  if (back_on && today < back_on) return { ...none, seen_on: seen, back_on };
+  const shows_on = showsFrom(due, paydays);
+  return shows_on <= today ? { ...none, top: true } : { ...none, shows_on };
+}
+// What is kept when the person acknowledges a card -> null if there is nothing to acknowledge
+export const acknowledge = (a, today) => (sayPaid({ ...a, said_paid: null }, today) ? { statement: markOf(a.statement), day: today } : null);
+
+// -> { total, cards: [{ id, bank, name, last_digits, left, minimum, due, days, overdue, read_at_ms, last_paid_on, covered, paid_on, since, next_on, state, until, said_on,
+// top: show it now, seen_on, back_on: acknowledged until then, shows_on: if it isn't at the top yet }] }, or null.
 // First what needs a look, then the one that is due first. What is said to be paid isn't in the total while there is still time.
 export function cardsDue(data) {
   // The next statement comes about a month after the last one.
@@ -95,7 +123,7 @@ export function cardsDue(data) {
       // The least to pay was paid after this statement: a due date that passed wasn't missed.
       // overdue: what the bank itself says, true or false, or null if it says nothing. Haven never works it out (D95).
       overdue: typeof s.overdue === 'boolean' ? s.overdue : null, read_at_ms: b.read_at_ms ?? null, last_paid_on: s.paid_on,
-      covered: s.minimum !== null && paid > 0 && paid >= s.minimum, paid_on: paid > 0 ? s.paid_on : null, since: a.cents === null ? null : balance - left, next_on: s.on ? [monthOn(s.on)].find((d) => d > data.today) ?? null : null, ...said,
+      covered: s.minimum !== null && paid > 0 && paid >= s.minimum, paid_on: paid > 0 ? s.paid_on : null, since: a.cents === null ? null : balance - left, next_on: s.on ? [monthOn(s.on)].find((d) => d > data.today) ?? null : null, ...said, ...placeOf(a, { left, due: s.due, state: said.state, covered: s.minimum !== null && paid > 0 && paid >= s.minimum, today: data.today, paydays: data.paydays ?? [] }),
     };
   })).sort((a, b) => order(a) - order(b) || (a.due ?? '9').localeCompare(b.due ?? '9'));
   return cards.length ? { total: cards.reduce((n, c) => n + (c.state === 'waiting' ? 0 : c.left), 0), cards } : null;

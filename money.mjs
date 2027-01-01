@@ -2,8 +2,9 @@
 // person's own budget. Every sum is made here by code, in whole cents.
 
 import { PAYDAYS, adviceNote, adviceText, advise } from './advice.mjs';
-import { cardName, cardsDue, passedText, sayPaid, waitsUntil } from './cards.mjs';
+import { acknowledge, cardName, cardsDue, passedText, sayPaid, waitsUntil } from './cards.mjs';
 import { pictureOf, whereToLook } from './picture.mjs';
+import { safeToSpend } from './spend.mjs';
 import { newestShare, newestShares, shareText, withShares } from './shares.mjs';
 import { emailButtons, readAmount } from './todo.mjs';
 
@@ -61,7 +62,7 @@ export function budgetSigns(data) {
 // saved(): the last answer kept on this device, or null
 // changed(): something the rest of the page shows changed. account(): the person's address, or null
 export function createMoney({ $, el, load, saved = () => null, save, changed = () => {}, account = () => null, bank = null, clock = () => '', lock = null, isOpen = () => true, folds = globalThis.localStorage }) {
-  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null, cardSaid = '', cardFailed = null;
+  let data = null, problem = false, month = null, editing = null, planning = null, sharing = null, said = '', locking = null, backup = null, trying = '', lockSaid = '', reading = null, linking = null, bankBusy = false, bankSaid = '', bankAt = 'money', removing = null, cardSaid = '', cardFailed = null, page = 'now', shownMonth = null, backTo = null;
   const opened = new Set();
   // Which parts of the page are open stays on this device: only their names, nothing of what is in them.
   const FOLDS = 'haven-money-folds';
@@ -79,7 +80,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   async function setCategory(p, category) {
     const same = data.payments.filter((x) => key(x.name) === key(p.name)), before = same.map((x) => x.category);
     same.forEach((x) => { x.category = category; });
-    opened.add(`${month ?? data.today.slice(0, 7)}${category}`);
+    opened.add(`${shownMonth ?? data.today.slice(0, 7)}${category}`);
     said = category === 'none' ? `${p.name} isn't counted any more.` : `${p.name} is now under ${data.categories[category]}, also from now on.`;
     draw();
     changed();
@@ -127,7 +128,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
 
   // The budget box: one amount for the whole month, and one for each type if wanted
   function budgetBox() {
-    if (!editing) return button('', Object.keys(data.budgets).length ? 'Change budget' : 'Set a monthly budget', () => { editing = Object.fromEntries(['total', 'cards', ...Object.keys(data.categories)].map((id) => [id, data.budgets[id] ? dollars(data.budgets[id]).slice(1).replace(/\.00$/, '') : ''])); said = ''; draw(); $('budget-total').focus(); });
+    if (!editing) return button('', Object.keys(data.budgets).length ? 'Change budget' : 'Set my own amounts', () => { editing = Object.fromEntries(['total', 'cards', ...Object.keys(data.categories)].map((id) => [id, data.budgets[id] ? dollars(data.budgets[id]).slice(1).replace(/\.00$/, '') : ''])); said = ''; draw(); $('budget-total').focus(); });
     const field = (id, name) => {
       const input = el('input'), label = el('label', '', name);
       Object.assign(input, { id: `budget-${id}`, inputMode: 'decimal', value: editing[id], placeholder: 'No limit', autocomplete: 'off' });
@@ -161,6 +162,8 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   // Only names to start with. A line without an amount isn't kept.
   const FIRST_POTS = ['Regular savings', 'Travel savings', '529 for college', 'Business savings', 'Goodies savings'];
   function startPlan() {
+    backTo = page;
+    page = 'spending';
     const p = data.plan, every = p?.every ?? 'two_weeks';
     const pots = p?.savings?.length ? p.savings : p?.save ? [{ name: 'Savings', cents: Math.round(p.save / PAYDAYS[every]), for: null }] : [];
     planning = { income: plainAmount(p?.income), debt: plainAmount(p?.debt), every, pots: pots.length ? pots.map((s) => ({ name: s.name, amount: plainAmount(s.cents), for: s.for ?? '' })) : FIRST_POTS.map((name) => ({ name, amount: '', for: name.startsWith('Travel') ? 'travel' : '' })) };
@@ -200,7 +203,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       label.htmlFor = input.id;
       return [el('div', 'budget-field', label, el('span', '', '$'), input), el('p', 'place', hint), ...(id === 'income' ? [payday(), ...potFields()] : [])];
     }), el('p', 'place', 'Only you can see this. It is not in any email or notification.'),
-    el('div', 'actions', el('button', '', 'Save'), button('quiet', 'Cancel', () => { planning = null; said = ''; draw(); }), data.plan && button('quiet', 'Delete', () => keepPlan(null))));
+    el('div', 'actions', el('button', '', 'Save'), button('quiet', 'Cancel', () => { planning = null; page = backTo ?? page; said = ''; draw(); }), data.plan && button('quiet', 'Delete', () => keepPlan(null))));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const read = Object.fromEntries(FIELDS.map(([id]) => [id, readAmount(planning[id], id === 'income' ? 100 : 0)]));
@@ -217,9 +220,10 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const before = data.plan, kept = planning;
     data.plan = plan;
     planning = null;
+    page = backTo ?? page;
     said = plan ? 'Saved.' : 'Deleted.';
     draw();
-    try { await save({ plan }); } catch { data.plan = before; planning = kept; said = 'That could not be saved. Try again in a minute.'; draw(); }
+    try { await save({ plan }); } catch { data.plan = before; planning = kept; page = 'spending'; said = 'That could not be saved. Try again in a minute.'; draw(); }
   }
   async function useAdvice(a) {
     const before = data.budgets, next = { ...Object.fromEntries(Object.keys(data.categories).map((id) => [id, null])), ...Object.fromEntries(a.rows.filter((r) => r.suggested >= 100).map((r) => [r.id, r.suggested])), ...(a.suggested >= 100 && { total: a.suggested }) };
@@ -265,6 +269,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   // The person's part of a shared bill (D80)
   const plainAmount = (cents) => (cents == null ? '' : dollars(cents).slice(1).replace(/\.00$/, ''));
   function startShare(name = '', whole = null) {
+    page = 'spending';
     const old = newestShare(data.shares ?? [], name);
     sharing = old && old.mode !== 'all' ? { name: old.name, mode: old.mode, cents: plainAmount(old.cents), total: plainAmount(old.total), percent: String(old.percent ?? 50), every: old.every ?? 'month', from: data.today, known: true }
       : { name, mode: 'percent', cents: '', total: plainAmount(whole), percent: '50', every: 'month', from: `${data.today.slice(0, 7)}-01`, known: Boolean(name) };
@@ -405,18 +410,18 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
   const dateText = (d) => `${d.slice(5)}-${d.slice(0, 4)}`;
   const inDays = (n) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : null);
   const late = (c) => c.state === 'missing' || c.state === 'unread';
-  // "I paid it" (D94): no more signs for that card, until the payment doesn't show up in time or a new statement comes
-  async function setPaid(c, paid) {
-    const a = data.bank.banks.flatMap((b) => b.accounts).find((x) => x.id === c.id), before = a.said_paid;
+  // "I paid it" (D94) and "Acknowledge" (D96). Shown at once; if it can't be saved, it goes back and the card says so.
+  async function setCard(c, field, value, ask, words) {
+    const a = data.bank.banks.flatMap((b) => b.accounts).find((x) => x.id === c.id), before = a[field];
     cardFailed = null;
-    a.said_paid = paid ? sayPaid(a, data.today) : null;
-    cardSaid = paid ? `${cardName(c)} is marked as paid. Haven checks until ${dateText(waitsUntil(data.today))} that it arrived. Undo is under "Marked as paid".` : `${cardName(c)} is back on the list.`;
+    a[field] = value(a);
+    cardSaid = words;
     draw();
     const told = $('card-said');
     if (told) { told.tabIndex = -1; told.focus({ preventScroll: true }); told.scrollIntoView({ block: 'nearest' }); }
     changed();
-    try { await save({ card_paid: { card: c.id, paid } }); } catch {
-      a.said_paid = before;
+    try { await save(ask); } catch {
+      a[field] = before;
       cardSaid = '';
       cardFailed = c.id;
       draw();
@@ -424,53 +429,70 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       changed();
     }
   }
+  const setPaid = (c, paid) => setCard(c, 'said_paid', (a) => (paid ? sayPaid(a, data.today) : null), { card_paid: { card: c.id, paid } }, paid ? `${cardName(c)} is marked as paid. Haven checks until ${dateText(waitsUntil(data.today))} that it arrived. Undo is under "Other cards".` : `${cardName(c)} isn't marked as paid any more.`);
+  const setSeen = (c, seen) => setCard(c, 'seen', (a) => (seen ? acknowledge(a, data.today) : null), { card_seen: { card: c.id, seen } }, seen ? '' : `${cardName(c)} is back.`);
   // Next to the button that was tapped, so that it can't be missed
   const failedNote = () => { const p = el('p', 'overdue missing-text', 'Haven couldn\'t save that, so nothing changed. Try again in a minute.'); p.id = 'card-failed'; p.setAttribute('role', 'alert'); return p; };
-  function paidButton(c) {
+  const cardButton = (c, className, text, label, onClick) => { const b = button(className, text, onClick); b.setAttribute('aria-label', `${label}, ${cardName(c)}`); return b; };
+  function cardButtons(c) {
     if (!c.id || c.left === 0) return null;
-    const waiting = c.state === 'waiting', b = button(waiting ? 'quiet' : '', waiting ? 'Undo' : late(c) ? 'I checked, it\'s paid' : 'I paid it', () => setPaid(c, !waiting));
-    b.id = `paid-${c.id}`;
-    b.setAttribute('aria-label', `${waiting ? 'Undo: not paid yet' : late(c) ? 'I checked, it\'s paid' : 'I paid it'}, ${cardName(c)}`);
-    return el('div', 'actions', b);
+    if (c.state === 'waiting') return el('div', 'actions', cardButton(c, 'quiet', 'Undo', 'Undo: not paid yet', () => setPaid(c, false)));
+    const paid = late(c) ? 'I checked, it\'s paid' : 'I paid it';
+    return el('div', 'actions', cardButton(c, '', paid, paid, () => setPaid(c, true)), c.top && !late(c) && cardButton(c, '', 'Acknowledge', 'Acknowledge', () => setSeen(c, true)));
   }
-  // What each card wants and when (D92)
+  // What each card wants and when (D92). At the top what is to be paid now, by paydays (D96); the rest is one line.
   function cardPart(shown) {
     const due = cardsDue(shown), asks = (data.bank?.banks ?? []).filter((b) => b.ask_cards && !b.sign_in);
     if (!due && !asks.length) return [];
-    // What is said to be paid leaves the list. It comes back in red if it doesn't show up, or with a new statement.
-    const away = (c) => c.state === 'waiting' || (c.state === 'arrived' && c.left === 0), here = due?.cards.filter((c) => !away(c)) ?? [], gone = due?.cards.filter(away) ?? [];
-    const row = (c) => el('li', `payment${late(c) ? ' missing' : !away(c) && c.left > 0 && c.days !== null && c.days <= 5 ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), ...say(c).map((t, i) => el('p', i ? 'place' : late(c) ? 'overdue missing-text' : '', t)), paidButton(c), cardFailed === c.id && failedNote());
-    const say = (c) => [
-      c.state === 'waiting' ? `You said on ${dateText(c.said_on)} that it's paid. Haven checks until ${dateText(c.until)} that it arrived.`
-        : c.state === 'missing' ? `You said on ${dateText(c.said_on)} that it's paid, but ${c.bank} doesn't show a payment yet. It can still be on its way. Check with ${c.bank}.`
-        : c.state === 'unread' ? `You said on ${dateText(c.said_on)} that it's paid, but Haven couldn't read ${c.bank} since, so it doesn't know. Check with ${c.bank}.`
-        : c.state === 'arrived' && c.left === 0 ? `Paid. ${c.bank} shows it.` : null,
-      c.state === 'waiting' || (c.state === 'arrived' && c.left === 0) ? null : c.left === 0 ? 'Nothing due from your last statement.' : !c.due ? 'The bank gives no due date.' : c.days < 0 ? passedText(c, Date.now()) : `Due ${dateText(c.due)}, ${inDays(c.days)}.${c.minimum > 0 ? ` At least ${dollars(c.minimum)}.` : ''}`,
+    const first = (c) => (c.state === 'waiting' ? `You said on ${dateText(c.said_on)} that it's paid. Haven checks until ${dateText(c.until)} that it arrived.`
+      : c.state === 'missing' ? `You said on ${dateText(c.said_on)} that it's paid, but ${c.bank} doesn't show a payment yet. It can still be on its way. Check with ${c.bank}.`
+      : c.state === 'unread' ? `You said on ${dateText(c.said_on)} that it's paid, but Haven couldn't read ${c.bank} since, so it doesn't know. Check with ${c.bank}.`
+      : c.state === 'arrived' && c.left === 0 ? `Paid. ${c.bank} shows it.`
+      : c.left === 0 ? 'Nothing due from your last statement.' : !c.due ? 'The bank gives no due date.' : c.days < 0 ? passedText(c, Date.now()) : `Due ${dateText(c.due)}, ${inDays(c.days)}`);
+    const more = (c) => [
+      late(c) && c.due && `Due ${dateText(c.due)}.`,
+      c.minimum > 0 && `At least ${dollars(c.minimum)}. Paying in full by the due day avoids interest.`,
       c.paid_on && c.left > 0 && `Your payment of ${dateText(c.paid_on)} is already taken off.`,
-      c.since > 0 && `New since then: ${dollars(c.since)}. It goes on your next statement${c.next_on ? `, around ${dateText(c.next_on)}` : ''}.`,
-      c.read_at_ms && `From ${c.bank}, read by Haven ${new Date(c.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(c.read_at_ms)}.`,
-    ].filter(Boolean);
-    return [el('h2', '', 'Due on your cards'),
-      ...(due ? [here.length ? el('ul', 'payments', ...here.map(row)) : el('p', 'free', 'Nothing left to pay on your cards'),
-        ...(here.length > 1 ? [el('p', 'money-row sum', el('strong', '', 'All of these'), el('strong', '', dollars(due.total)))] : []), status('card-said', cardSaid),
-        ...(gone.length ? [fold('cards-paid', line('Marked as paid', String(gone.length)), [el('ul', 'payments', ...gone.map(row))], false, 'more money-group')] : []),
-        el('p', 'place', 'Paying in full by the due day avoids interest. The banks update this about once a day.')] : []),
-      ...asks.map((b) => el('div', 'hint', `${b.name} can also say what is due on your card, and when. That takes one more sign-in there, and uses none of your 10 connections.`, button('', 'Show what is due', async () => { await connect({ again: b.id, cards: true }); ($('bank-link') ?? $('bank-said'))?.scrollIntoView({ block: 'center' }); })))];
+      c.since > 0 && `New since the statement: ${dollars(c.since)}. It goes on your next one${c.next_on ? `, around ${dateText(c.next_on)}` : ''}.`,
+      c.shows_on && `It comes up at the top on ${dateText(c.shows_on)}.`,
+      c.read_at_ms && `From ${c.bank}, read by Haven ${new Date(c.read_at_ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(c.read_at_ms)}. Banks update this about once a day.`,
+    ].filter(Boolean).map((text) => el('p', 'place', text));
+    const row = (c, folded) => el('li', `payment${late(c) ? ' missing' : c.top ? ' soon' : ''}`, el('p', 'money-row', el('strong', '', cardName(c)), el('strong', '', dollars(c.left))), el('p', late(c) ? 'overdue missing-text' : '', first(c)),
+      cardButtons(c), cardFailed === c.id && failedNote(), ...(folded ? [fold(`card ${c.id}`, 'Details', more(c), false, 'more details')] : more(c)));
+    const cards = due?.cards ?? [], top = cards.filter((c) => c.top), seen = cards.filter((c) => c.back_on), rest = cards.filter((c) => !c.top && !c.back_on);
+    const next = rest.filter((c) => c.shows_on).sort((a, b) => a.shows_on.localeCompare(b.shows_on))[0], payday = (data.paydays ?? []).find((d) => d > data.today), today = (data.paydays ?? []).includes(data.today);
+    return [el('h2', '', top.length && today ? 'Pay this payday' : 'Cards to pay'),
+      ...(due ? [
+        top.length ? payday && el('p', 'place', `Your next payday is ${dateText(payday)}`) : el('p', '', seen.length ? 'Nothing else to pay right now.' : 'Nothing to pay right now.'),
+        top.length > 0 && el('ul', 'payments', ...top.map((c) => row(c, true))),
+        top.length > 1 && el('p', 'money-row sum', el('strong', '', 'Together'), el('strong', '', dollars(sum(top.map((c) => ({ cents: c.left })))))),
+        ...seen.map((c) => el('div', 'seen-card', el('p', 'place', `${cardName(c)}, ${dollars(c.left)}, due ${dateText(c.due)}. Comes back ${dateText(c.back_on)}.`), cardButton(c, 'quiet', 'Undo', 'Undo: show it again', () => setSeen(c, false)), cardFailed === c.id && failedNote())),
+        !top.length && next && el('p', 'place', `Next: ${cardName(next)}, ${dollars(next.left)}, due ${dateText(next.due)}. It comes up here on ${dateText(next.shows_on)}.`),
+        status('card-said', cardSaid),
+        rest.length > 0 && fold('cards-other', line('Other cards', String(rest.length)), [el('ul', 'payments', ...rest.map((c) => row(c, false)))], rest.some((c) => cardFailed === c.id), 'more money-group'),
+      ].filter(Boolean) : []),
+      ...asks.map((b) => el('div', 'hint', `${b.name} can also say what is due on your card, and when. That takes one more sign-in there, and uses none of your 10 connections.`, button('', 'Show what is due', async () => { page = 'accounts'; await connect({ again: b.id, cards: true }); ($('bank-link') ?? $('bank-said'))?.scrollIntoView({ block: 'center' }); })))];
   }
   const lasts = (months) => { const weeks = Math.floor(months * 4.3), whole = Math.floor(months); return months >= 2 ? `about ${whole} months` : weeks < 1 ? 'less than a week' : `about ${weeks} ${weeks === 1 ? 'week' : 'weeks'}`; };
-  // What there is, what is owed and what a month costs (D89)
+  const whole = (cents) => dollars(Math.round(cents / 100) * 100).replace(/\.00$/, '');
+  // What there is and what is owed (D89)
   function picturePart(shown) {
-    const x = pictureOf(shown), look = whereToLook(shown, dollars), whole = (cents) => dollars(Math.round(cents / 100) * 100).replace(/\.00$/, '');
+    const x = pictureOf(shown);
     const row = (name, cents, strong = false) => el('p', `money-row${strong ? ' sum' : ''}`, el(strong ? 'strong' : 'span', '', name), el(strong ? 'strong' : 'span', '', dollars(cents)));
-    const most = Math.max(...x.by.map((b) => b.cents), x.spent, 1);
-    const month = (name, cents) => { const fill = el('span', ''); fill.style.width = `${Math.max(0, Math.round((cents / most) * 100))}%`; return el('li', '', el('p', 'money-row', el('span', '', name), el('span', '', whole(cents))), el('div', 'budget-bar', fill)); };
     return [
       ...(x.connected ? [el('h2', '', 'Your whole picture'), row('In your bank accounts', x.cash), (x.invested !== x.crypto || (x.has_invested && !x.crypto)) && row('Investments', x.invested - x.crypto), x.crypto > 0 && row('Crypto', x.crypto), row('Owed on cards', -x.owed), x.bills > 0 && row('Bills still to pay', -x.bills), row('Yours after that', x.net, true),
         x.cushion !== null && el('p', 'place', `Once the cards and bills are paid, your bank accounts would cover ${lasts(x.cushion)} of your usual spending.`),
         el('p', 'place', `Only what is connected. ${x.has_invested ? '' : 'Your investments aren\'t in it yet. '}A loan or a mortgage isn't in it.${x.crypto > 0 ? ' Crypto changes all the time: this is its last value Haven read, not the price right now.' : ''}`)] : []),
-      ...cardPart(shown),
+    ].filter(Boolean);
+  }
+  // What a month costs, and where there is room (D89)
+  function costsPart(shown) {
+    const x = pictureOf(shown), look = whereToLook(shown, dollars);
+    const most = Math.max(...x.by.map((b) => b.cents), x.spent, 1);
+    const month = (name, cents) => { const fill = el('span', ''); fill.style.width = `${Math.max(0, Math.round((cents / most) * 100))}%`; return el('li', '', el('p', 'money-row', el('span', '', name), el('span', '', whole(cents))), el('div', 'budget-bar', fill)); };
+    return [
       ...(x.by.length ? [el('h2', '', 'What a month costs'), el('p', '', `Usually about ${whole(x.usual)}. So far this month ${whole(x.spent)}${x.by_now === null ? '' : `; by this day it is usually ${whole(x.by_now)}`}.`),
-        fold('months', line('Month by month'), [el('ul', 'months', ...x.by.map((b) => month(b.name, b.cents)), month('This month', x.spent))], false, 'more money-group')] : []),
+        el('ul', 'months', ...x.by.map((b) => month(b.name, b.cents)), month('This month', x.spent))] : []),
       ...(look.length ? [el('h2', '', 'Where to look'), el('ul', 'looks', ...look.map((l) => el('li', l.kind, l.text))), !shown.plan && el('p', 'place', 'Add your income under "Your plan", and Haven also works out how much you could keep each month.')] : []),
     ].filter(Boolean);
   }
@@ -527,44 +549,83 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     return [el('h2', '', 'Lock'), el('p', 'place', 'Then Money opens only with Face ID, or your phone\'s passcode.'), lockStatus(), el('div', 'actions', button('', 'Lock Money with Face ID', () => attempt(async () => { await lock.setUp(); locking = 'made'; }, 'Face ID could not be set up. Nothing is locked.')))];
   }
 
-  function draw() {
-    if (lock?.isLocked()) { drawLocked(); return; }
-    const shown = data && withShares(data);
-    if (!data) { $('money-body').replaceChildren(el('p', 'free', problem ? 'The payments could not be read. Try again in a minute.' : 'Loading…')); return; }
-    const months = monthsOf(shown);
-    const planned = data.plan ? (advise(shown, data.plan)?.rows ?? []).map((r) => r.id) : [];
+  // Three short pages (D96): what is used daily, where the money goes, and what there is
+  const PAGES = { now: 'Now', spending: 'Spending', accounts: 'Accounts' };
+  function pageButtons() {
+    const row = el('div', 'seg', ...Object.entries(PAGES).map(([id, name]) => { const b = button('', name, () => { page = id; said = ''; cardSaid = ''; draw(); $(`money-${id}`).focus(); }); b.id = `money-${id}`; b.setAttribute('aria-pressed', String(page === id)); return b; }));
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Parts of Money');
+    return row;
+  }
+  // The types of one month, each with its payments
+  const typesOf = (m) => [...m.groups.map((g) => group(`${m.month}${g.id}`, g.name, dollars(g.cents), g.items, g.budget)), ...(m.groups.length === 0 ? [el('p', 'free', 'Nothing found for this month')] : []),
+    ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : [])];
+  // What was spent since the last payday, next to what is healthy (D97)
+  function safePart(shown) {
+    const x = safeToSpend(shown);
+    if (!x) return null;
+    shownMonth = 'pay';
+    const over = x.rows.filter((r) => r.level === 'over' && r.healthy), room = x.rows.filter((r) => !r.need && r.level === 'ok' && r.left >= 1000).sort((a, b) => b.left - a.left)[0];
+    const row = (name, cents, strong) => el('p', `money-row${strong ? ' sum' : ''}`, el(strong ? 'strong' : 'span', '', name), el(strong ? 'strong' : 'span', '', whole(cents)));
+    const words = (r) => (r.healthy === null ? 'Not in your plan' : r.left < 0 ? `${whole(-r.left)} over. Healthy is ${whole(r.healthy)}` : `${whole(r.left)} left of ${whole(r.healthy)}`);
+    const big = el('p', `money-total safe ${x.level}`, whole(Math.max(0, x.left)));
+    return [el('h2', '', `Safe to spend until ${x.payday ? 'payday' : 'the end of the month'}`), big,
+      el('p', '', x.left > 0 ? `${x.payday ? `Payday is ${dateText(x.next)}, ${inDays(x.days)}` : `For ${x.days} more days`}. ${x.needs === 0 ? '' : x.extras < 100 ? 'Needs, such as groceries, take all of it, so nothing is left for extras. ' : `About ${whole(x.needs)} of it is for needs, such as groceries. That leaves ${whole(x.extras)} for extras. `}You've spent ${whole(x.spent)} of ${whole(x.pool)}${x.payday ? ` since ${dateText(x.from)}` : ' this month'}.`
+        : x.short && x.left === 0 ? 'Your plan has room, but your bank accounts don\'t.' : x.left < 0 ? `You've spent ${whole(-x.left)} more than is healthy until then. Waiting with extras evens it out.` : 'All of it is spent.'),
+      x.short && x.left >= 0 && el('p', 'hint', `This is less than your plan allows: it is what your bank accounts hold once the card minimums and bills due before ${dateText(x.next)} are paid.`),
+      el('p', 'place', `${shown.bank?.banks.length ? 'What you swiped in the last few days may not be in it yet.' : 'Only what your email tells of is in it.'}`),
+      el('h2', '', x.payday ? 'Spent since payday' : 'Spent this month'),
+      over.length > 0 && el('p', '', `${over[0].name} is over.${room ? ` ${room.name} still has ${whole(room.left)}: spend less there, and it evens out.` : ''}`),
+      ...x.rows.map((r) => group(`pay${r.id}`, r.name, whole(r.spent), r.items, { percent: r.percent, level: r.level, text: words(r) })),
+      fold('safe-how', line('How this is worked out'), [row(x.payday ? 'Your pay' : 'Your pay in a month', x.income), row('Bills and subscriptions', -x.bills), x.debt > 0 && row('Old card balances', -x.debt), row('Savings, and what stays', -x.save), row('Healthy to spend', x.pool, true), row('Spent', -x.spent), x.beyond > 0 && row('Bills above your plan', -x.beyond),
+        x.less && el('p', 'place', 'The amounts for each type add up to more than there is, so the number at the top is lower.'),
+        x.saved_for.length > 0 && el('p', 'place', `Not in it: ${x.saved_for.join(', ')}. You save for that separately.`),
+        el('p', 'place', `Each type gets what "Your plan" gives it for a month${x.payday ? ', shared over your paydays' : ''}; an amount you set yourself comes first. Bills are set aside from every pay, also when they aren't due yet.`),
+        el('p', 'place', 'Paying a card isn\'t taken off: what you buy with it counts on the day you buy it.'), el('p', 'note', adviceNote(shown.bank?.banks.length))].filter(Boolean), false, 'more money-group')].filter(Boolean);
+  }
+  function nowPage(shown, m) {
+    shownMonth = m.month;
+    // A card that is connected shows above already, not also as the bill from its email.
+    const { by_now } = pictureOf(shown), cards = cardsDue(shown) !== null, bills = shown.to_pay.filter((b) => !(b.card && cards)), toPay = bills.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
+    const safe = safePart(shown), usually = by_now !== null && el('p', 'place', `Usually ${whole(by_now)} by this day`);
+    return [...cardPart(shown),
+      ...(bills.length ? [fold('to-pay', line(cards ? 'Other bills to pay' : 'Bills to pay', toPay.length ? dollars(sum(toPay)) : ''), [el('p', 'place', 'From your email. Check a bill off under To do once you have paid it.'), el('ul', 'payments', ...bills.map(bill))], false, 'more money-group')] : []),
+      ...(safe ?? [el('h2', '', 'Safe to spend'), el('p', '', data.plan ? 'Haven needs one whole month of payments before it can work this out.' : 'Tell Haven what you take home, and it shows here what is healthy to spend until your next payday, for each type.'), !data.plan && el('div', 'actions', button('go', 'Add my income', startPlan))]),
+      ...shown.share_asks.map(shareAsk), ...(shown.bank?.asks ?? []).map(sameAsk),
+      ...(safe ? [fold('this-month', line('This month in all', dollars(m.total)), [usually, m.budget && bar(m.budget), el('p', 'place', 'Bills are in it. Each type is under "Spending".')].filter(Boolean), false, 'more money-group')]
+        : [el('h2', '', 'This month'), el('p', 'money-total', dollars(m.total)), usually, ...(m.budget ? [bar(m.budget)] : []), ...typesOf(m)]),
+      el('div', 'actions', budgetBox()), status('money-said', said), el('p', 'note', data.note)].filter(Boolean);
+  }
+  function spendingPage(shown, months, planned) {
     const m = monthOf(shown, months.includes(month) ? month : months[0], planned), at = months.indexOf(m.month);
+    shownMonth = m.month;
     const go = (i, id) => { month = months[i]; opened.clear(); said = ''; draw(); ($(id)?.disabled ? $('money-month') : $(id)).focus(); };
     const select = el('select', '', ...months.map((x) => { const o = el('option', '', titleOf(x)); o.value = x; return o; }));
     Object.assign(select, { id: 'money-month', value: m.month });
     select.setAttribute('aria-label', 'Month');
     select.addEventListener('change', () => go(months.indexOf(select.value), 'money-month'));
     const arrow = (id, text, label, i) => { const b = button('arrow', text, () => go(i, id)); b.id = id; b.disabled = !months[i]; b.setAttribute('aria-label', label); return b; };
-    const toPay = shown.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid);
-    const now = m.current && !sharing;
-    $('money-body').replaceChildren(
-      ...(now ? picturePart(shown) : []), ...(now ? [el('h2', '', 'This month')] : []),
+    const folds = [
+      ...(shown.every_month.length ? [fold('every-month', line('Comes every month', dollars(shown.every_month.reduce((n, r) => n + r.cents, 0))), [el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))])] : []),
+      fold('plan', line('Your plan'), planPart(), Boolean(planning)), fold('shared', line('Shared bills'), sharePart(shown).slice(1), Boolean(sharing)), ...othersPart(shown, m.month, true)];
+    // A form comes first, so that it isn't at the end of a long page.
+    if (planning || sharing) return [status('money-said', said), ...folds];
+    return [...costsPart(shown), el('h2', '', 'One month'),
       el('div', 'stepper', arrow('money-back', '\u2039', 'Month before', at + 1), select, arrow('money-ahead', '\u203a', 'Month after', at - 1)),
-      ...(m.current && !sharing ? [...shown.share_asks.map(shareAsk), ...(shown.bank?.asks ?? []).map(sameAsk)] : []),
-      el('p', 'money-total', dollars(m.total)),
-      el('p', 'place', `${m.current ? 'Paid so far this month' : 'Paid that month'}, by email${data.bank?.banks.length ? ' and bank' : ''}`),
-      ...(m.budget ? [bar(m.budget)] : []),
-      ...(m.current ? [el('div', 'actions', budgetBox())] : []), status('money-said', said),
-      ...m.groups.map((g) => group(`${m.month}${g.id}`, g.name, dollars(g.cents), g.items, g.budget)),
-      ...(m.groups.length === 0 ? [el('p', 'free', 'Nothing found for this month')] : []),
-      ...(m.other_currency.length ? [group(`${m.month}*`, 'In another currency, not in the total', '', m.other_currency)] : []),
-      ...(m.cards.by.length || m.cards.budget ? [el('h2', '', 'Paid to credit cards'), el('p', 'place', 'Not in the total above: what you bought with them counts there.'), el('p', 'money-row', el('strong', '', 'All cards'), el('strong', '', dollars(m.cards.cents))), ...(m.cards.budget ? [bar(m.cards.budget)] : []), ...m.cards.by.map((c) => group(`${m.month}card${c.name}`, c.name, dollars(c.cents), c.items))] : []),
+      el('p', 'money-total', dollars(m.total)), el('p', 'place', `${m.current ? 'Paid so far this month' : 'Paid that month'}, by email${data.bank?.banks.length ? ' and bank' : ''}`),
+      ...(m.budget ? [bar(m.budget)] : []), status('money-said', said), ...typesOf(m),
+      ...(m.cards.by.length || m.cards.budget ? [fold('paid-cards', line('Paid to credit cards', dollars(m.cards.cents)), [el('p', 'place', 'Not in the total above: what you bought with them counts there.'), ...(m.cards.budget ? [bar(m.cards.budget)] : []), ...m.cards.by.map((c) => group(`${m.month}card${c.name}`, c.name, dollars(c.cents), c.items))], false, 'more money-group')] : []),
       ...movedPart(m.month),
-      ...(m.current ? [] : othersPart(shown, m.month, false)),
-      ...(m.current ? [
-        ...bankPart(),
-        fold('plan', line('Your plan'), planPart(), Boolean(planning)),
-        fold('shared', line('Shared bills'), sharePart(shown).slice(1), Boolean(sharing)),
-        ...othersPart(shown, m.month, true),
-        fold('to-pay', line('Still to pay', toPay.length ? dollars(sum(toPay)) : ''), shown.to_pay.length ? [toPay.length ? el('p', '', `${dollars(sum(toPay))} in all. Check a bill off under To do once you have paid it.`) : '', el('ul', 'payments', ...shown.to_pay.map(bill))].filter(Boolean) : [el('p', 'free', 'No open bills')]),
-        ...(shown.every_month.length ? [fold('every-month', line('Comes every month', dollars(shown.every_month.reduce((n, r) => n + r.cents, 0))), [el('ul', 'payments', ...shown.every_month.map((r) => el('li', 'payment', el('p', 'money-row', el('strong', '', r.name), el('span', '', dollars(r.cents))), r.whole && r.whole !== r.cents && el('p', 'place', `Your share of ${dollars(r.whole)}`), r.changed !== 0 && el('p', 'place', `${dollars(Math.abs(r.changed))} ${r.changed > 0 ? 'more' : 'less'} than the month before`))))])] : []),
-      ] : []),
-      el('p', 'note', data.note), ...(m.current ? lockPart() : []));
+      el('h2', '', 'Regular bills and plan'), ...folds, el('p', 'note', data.note)];
+  }
+  const accountsPage = (shown) => [...picturePart(shown), ...bankPart(), ...lockPart()];
+  function draw() {
+    if (lock?.isLocked()) { drawLocked(); return; }
+    const shown = data && withShares(data);
+    if (!data) { $('money-body').replaceChildren(el('p', 'free', problem ? 'The payments could not be read. Try again in a minute.' : 'Loading…')); return; }
+    const months = monthsOf(shown), planned = data.plan ? (advise(shown, data.plan)?.rows ?? []).map((r) => r.id) : [];
+    const pages = { now: () => nowPage(shown, monthOf(shown, months[0], planned)), spending: () => spendingPage(shown, months, planned), accounts: () => accountsPage(shown) };
+    $('money-body').replaceChildren(pageButtons(), ...pages[page]());
     // Next to what was tapped, far down the page
     if (backup) document.querySelector('.backup').scrollIntoView({ block: 'center' });
   }
@@ -575,10 +636,11 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     if (lock?.isLocked()) data = null;
     reading = null;
   })());
+  const safeSign = (shown) => { const x = shown && safeToSpend(shown); return x?.left < 0 ? [{ name: 'Safe to spend', level: 'over', text: `${whole(-x.left)} more spent than is healthy until ${x.payday ? `payday, ${dateText(x.next)}` : 'the end of the month'}.` }] : []; };
   const api = {
     draw,
     lock() { const code = backup; this.forget(); backup = code; draw(); changed(); },
-    signs: () => { const shown = data && withShares(data); return [...(shown ? cardsDue(shown)?.cards ?? [] : []).filter(late).map((c) => ({ name: c.name, level: 'missing', text: c.state === 'unread' ? `${cardName(c)}: Haven couldn't check your payment of ${dollars(c.left)} at ${c.bank}.` : `${cardName(c)}: your payment of ${dollars(c.left)} hasn't shown up at ${c.bank}.` })), ...(shown ? cardsDue(shown)?.cards ?? [] : []).filter((c) => !late(c) && c.state !== 'waiting' && c.left > 0 && c.days !== null && c.days >= 0 && c.days <= 5).map((c) => ({ name: c.name, level: 'near', text: `${cardName(c)}: ${dollars(c.left)} due ${inDays(c.days)}.` })), ...budgetSigns(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
+    signs: () => { const shown = data && withShares(data); return [...(shown ? cardsDue(shown)?.cards ?? [] : []).filter(late).map((c) => ({ name: c.name, level: 'missing', text: c.state === 'unread' ? `${cardName(c)}: Haven couldn't check your payment of ${dollars(c.left)} at ${c.bank}.` : `${cardName(c)}: your payment of ${dollars(c.left)} hasn't shown up at ${c.bank}.` })), ...(shown ? cardsDue(shown)?.cards ?? [] : []).filter((c) => c.top && !late(c) && c.days >= 0).map((c) => ({ name: c.name, level: 'near', text: `${cardName(c)}: ${dollars(c.left)} due ${inDays(c.days)}.` })), ...budgetSigns(shown), ...safeSign(shown), ...(shown?.share_asks ?? []).map((a) => ({ name: a.share.name, level: 'near', text: `${a.share.name}: the bill changed to ${dollars(a.whole)}. Is your share still the same?` }))]; },
     // While a budget is being typed, nothing is read or drawn over it.
     // onlySaved: shows what this device has, without asking Haven
     async open(onlySaved = false) {
@@ -598,7 +660,7 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
       if (!editing && !planning && !sharing) draw();
       changed();
     },
-    forget() { data = null; locking = null; backup = null; lockSaid = ''; linking = null; bankSaid = ''; removing = null; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
+    forget() { page = 'now'; backTo = null; cardSaid = ''; cardFailed = null; shownMonth = null; data = null; locking = null; backup = null; lockSaid = ''; linking = null; bankSaid = ''; removing = null; month = null; editing = null; planning = null; sharing = null; said = ''; opened.clear(); $('money-body').replaceChildren(); },
   };
   return api;
 }
