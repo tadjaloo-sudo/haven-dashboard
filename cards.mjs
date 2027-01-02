@@ -14,6 +14,7 @@ function holidays(year) {
 }
 export const isBusinessDay = (day) => ![0, 6].includes(new Date(ms(day)).getUTCDay()) && !holidays(Number(day.slice(0, 4))).includes(day);
 export const nextBusinessDay = (day) => { let t = ms(day) + DAY; while (!isBusinessDay(text(t))) t += DAY; return text(t); };
+export const lastBusinessDay = (day) => { let t = ms(day) - DAY; while (!isBusinessDay(text(t))) t -= DAY; return text(t); };
 // Said on a weekend or a holiday, it counts from the next business day. -> the last day to wait for
 export function waitsUntil(day) {
   let d = isBusinessDay(day) ? day : nextBusinessDay(day);

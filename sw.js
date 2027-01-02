@@ -5,10 +5,10 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "d7cc026ea6831e8e",
-  "app.mjs": "3b7c1839b21b3f10",
-  "asks.mjs": "13335de3d655f948",
+  "app.mjs": "8ead03ecafb2ce32",
+  "asks.mjs": "5086713c1fdb92f9",
   "bank-done.html": "2bac9f6fe19461db",
-  "cards.mjs": "d468127aa33524e8",
+  "cards.mjs": "3f20be52d1eca7b1",
   "config.mjs": null,
   "icon.png": "ef344fa0815109bd",
   "index.html": "c554015e5050aa99",
@@ -23,7 +23,7 @@ const FILES = {
   "route-map.mjs": "d47076c68efc6356",
   "session.mjs": "dab5c9a6722b8fc5",
   "shares.mjs": "c4e06a5df798401c",
-  "spend.mjs": "e55a071dec95e1da",
+  "spend.mjs": "ab95e99881f7c49b",
   "style.css": "d9ba0faff2bbdc56",
   "todo.mjs": "d7c7458700624780",
   "walk.mjs": "3c8e664c75304197",

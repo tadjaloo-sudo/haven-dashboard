@@ -116,11 +116,13 @@ async function moveTodo(thing, day, undo, time) {
 }
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
 const pretend = (ask, decision) => {
-  if (decision !== 'another') { ask.state = nextState(decision); return; }
-  const { places: [next, ...rest], id, state, ...shown } = ask;
-  Object.assign(ask, next, { places: [...rest, { ...shown }] });
+  const gone = decision === 'not_there';
+  if (!gone && decision !== 'another') { ask.state = nextState(decision); return; }
+  if (gone && !ask.places?.length) { view.asks = view.asks.filter((a) => a !== ask); return; }
+  const { places: [next, ...rest], id, state, ...shown } = ask, places = gone ? rest : [...rest, { ...shown }];
+  Object.assign(ask, next, { state: gone ? 'waiting' : state, places, another: places.length > 0 });
 };
-const asks = createAsks({ $, el, notMine, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await reload(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, ...(decision === 'another' ? { another: true } : { decision }) }))) throw new Error('not signed in'); }, saveBank: async (bank) => { if (!CONFIG) view.cash_banks = null; else if (!(await askHaven('', { cash_bank: bank }))) throw new Error('not signed in'); } });
+const asks = createAsks({ $, el, notMine, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await reload(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, ...(['another', 'not_there'].includes(decision) ? { [decision]: true } : { decision }) }))) throw new Error('not signed in'); }, saveBank: async (bank) => { if (!CONFIG) view.cash_banks = null; else if (!(await askHaven('', { cash_bank: bank }))) throw new Error('not signed in'); } });
 // at: the day the calendar was turned to, or null for today's own (D78). known: the days read so far
 let view = null, known = new Map(), rangeProblem = false, reading = false, at = null, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
 // net: 'on', 'reading' while the saved day is shown until the new one comes, or 'off'

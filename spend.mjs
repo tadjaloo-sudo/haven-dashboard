@@ -2,7 +2,7 @@
 // amount for each type. Only arithmetic, on this device. No Claude.
 
 import { NEEDS, PAYDAYS, advise } from './advice.mjs';
-import { cardsDue, isBusinessDay, nextBusinessDay } from './cards.mjs';
+import { cardsDue, isBusinessDay, lastBusinessDay } from './cards.mjs';
 import { keyOf } from './shares.mjs';
 
 const DAY = 86_400_000, NEAR = 80; // percent
@@ -32,13 +32,13 @@ const levelOf = (spent, healthy) => (spent > healthy ? 'over' : spent * 100 >= h
 
 // What the connected accounts hold, and what still has to come out of it before the next payday (D101)
 // -> { have, cards, bills, after }, or { unsure: 'pay' | 'card' | 'bank' } if that can't be known, or null without an account:
-//   - a balance from before the pay came in says too little. Pay can't arrive on a weekend or a bank holiday,
-//     so it only counts when read after the first business day on or after the payday;
+//   - a balance from before the pay came in says too little. Pay for a weekend or a bank holiday
+//     comes on the business day before, so it counts when read after that day;
 //   - a card payment the person made can have left the account already, or come from somewhere else. Haven takes it
 //     off while it is on its way, unless the bank shows it, and says nothing if that can't add up.
 function cashAfter(data, { from, next }) {
   const banks = (data.bank?.banks ?? []).filter((b) => b.accounts.some((a) => !a.card && a.currency === '$' && a.cents !== null));
-  const arrived = isBusinessDay(from) ? from : nextBusinessDay(from);
+  const arrived = isBusinessDay(from) ? from : lastBusinessDay(from);
   if (!banks.length) return null;
   if (banks.some((b) => b.sign_in || !b.read_at_ms)) return { unsure: 'bank' };
   if (banks.some((b) => b.read_at_ms < ms(on(arrived, 1)))) return { unsure: 'pay' };

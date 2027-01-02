@@ -63,6 +63,7 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
     }
     if (offline) problem = 'Haven could not be reached, so your answer may not be saved. Once you are online, this shows how it stands.';
     else if (failed) problem = `Haven could not tell whether ${failed === 1 ? 'one answer' : `${failed} answers`} worked. This is how it stands now.`;
+    else if (answers[0][1] === 'not_there') problem = 'Haven won\'t suggest that place again. If another one fits, it is below.';
     await reload();
     busy = false;
     redraw();
@@ -116,6 +117,7 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
       ask.state !== 'doing' && el('div', 'actions',
         ...choices(ask.state).map(([text, d]) => button(text, d, ask, () => pick(ask, d), picked.get(ask.id) === d)),
         ask.another && choices(ask.state).length > 0 && button('Another place', 'another', ask, () => send([[ask, 'another']])),
+        ask.errand && ['waiting', 'later', 'done'].includes(ask.state) && button('Not there', 'not_there', ask, () => send([[ask, 'not_there']])),
         ...directly(ask.state).map(([text, d]) => button(text, d, ask, () => send([[ask, d]])))),
       credit && el('p', 'note', 'Place from ', credit),
       el('div', 'links', map || link, ['waiting', 'later'].includes(ask.state) && notMine?.button(ask, { ask: ask.id }, () => send([[ask, 'no']]))));
