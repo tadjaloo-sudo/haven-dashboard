@@ -1,5 +1,6 @@
 // Haven's questions (D66): the person picks answers, changes them as they like,
 // and saves them together. Nothing happens before Save, and Undo follows.
+// A stop for cash (D100) can also be shown at another place, which needs no Save.
 
 import { emailButtons } from './todo.mjs';
 
@@ -25,8 +26,11 @@ export function summary(picked, moves = new Set()) {
   return text && `${text[0].toUpperCase()}${text.slice(1)}. Not saved yet.`;
 }
 
-// el, $: from app.mjs. save(ask, decision): gives one answer, or throws. reload(): reads the page again.
-export function createAsks({ $, el, save, reload, account = () => null, notMine = null }) {
+export const mapLink = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
+
+// el, $: from app.mjs. save(ask, decision): gives one answer, or throws. saveBank(name): which bank the debit card is with. reload(): reads the page again.
+export function createAsks({ $, el, save, reload, account = () => null, notMine = null, saveBank = null }) {
+  let banks = null, bankPicked = '';
   let list = [], visible = false, busy = false, problem = null;
   const picked = new Map();
 
@@ -73,19 +77,48 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
     redraw();
   }
 
+  // Asked once, when an errand on the calendar needs it
+  function bankCard() {
+    const field = el('select', '', ...[['', 'Choose your bank'], ...banks.map((b) => [b, b])].map(([value, text]) => Object.assign(el('option', '', text), { value })));
+    field.id = 'cash-bank';
+    field.value = bankPicked;
+    field.disabled = busy;
+    field.addEventListener('change', () => { bankPicked = field.value; redraw(); });
+    const save = el('button', '', 'Save');
+    save.type = 'button';
+    save.disabled = busy || !bankPicked;
+    save.addEventListener('click', async () => {
+      busy = true;
+      problem = null;
+      redraw();
+      try { await saveBank(bankPicked); await reload(); } catch { problem = 'Your bank could not be saved. Try again in a minute.'; }
+      busy = false;
+      redraw();
+      $('asks-title').focus();
+    });
+    const label = el('label', 'title', 'Which bank is your debit card with?');
+    label.htmlFor = 'cash-bank';
+    return el('div', 'package', label, el('p', 'note', 'You wrote that you need cash. Haven then looks for a machine of your own bank on the way. If you say yes to a place, the name of the bank is on your Haven calendar too. Not in the list? Then Haven can’t suggest a place.'), el('div', 'actions', field, save));
+  }
+
   function card(ask) {
     const link = emailButtons(el, { id: ask.email, title: ask.title, account: account() });
+    const map = ask.errand && ask.place && Object.assign(el('a', 'open-email', 'See it on the map'), { href: mapLink(ask.place), target: '_blank', rel: 'noopener noreferrer' });
+    map?.setAttribute?.('aria-label', `See ${ask.place} on the map`);
+    const credit = ask.errand && Object.assign(el('a', '', '© OpenStreetMap contributors'), { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' });
     const question = ask.move ? { done: 'Moved in your Haven calendar', declined: 'You said no, so nothing was moved', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Has this moved? Change it in your Haven calendar?' : { done: 'Added to your Haven calendar', declined: 'You said no, so nothing was added', failed: 'This did not work', doing: 'Haven is working on it' }[ask.state] ?? 'Add this to your Haven calendar?';
     return el('div', 'package',
       el('p', 'place', question), el('p', 'title', ask.title), ask.move ? el('p', 'due', `${ask.state === 'done' ? 'Now' : 'New'}: ${ask.when}`) : el('p', 'due', ask.when), ask.move && el('p', 'place', `${ask.state === 'done' ? 'Before' : 'In your calendar'}: ${ask.was}`), ask.place && el('p', 'place', ask.place),
-      ['waiting', 'later'].includes(ask.state) && el('p', 'note', `Found in an email. ${ask.note}${ask.move ? ' If it is a second appointment, say No, and Haven asks about that.' : ''}`),
+      ['waiting', 'later'].includes(ask.state) && el('p', 'note', `${ask.errand ? '' : 'Found in an email. '}${ask.note}${ask.move ? ' If it is a second appointment, say No, and Haven asks about that.' : ''}`),
       ask.state === 'later' && el('p', 'note', `You chose Later. It waits here until ${ask.until}.`),
       ask.state === 'declined' && el('p', 'note', `You can change your mind until ${ask.until}.`),
       ask.problem && el('p', 'hint', ask.problem),
       ask.state !== 'doing' && el('div', 'actions',
         ...choices(ask.state).map(([text, d]) => button(text, d, ask, () => pick(ask, d), picked.get(ask.id) === d)),
+        ask.another && choices(ask.state).length > 0 && button('Another place', 'another', ask, () => send([[ask, 'another']])),
         ...directly(ask.state).map(([text, d]) => button(text, d, ask, () => send([[ask, d]])))),
-      el('div', 'links', link, ['waiting', 'later'].includes(ask.state) && notMine?.button(ask, { ask: ask.id }, () => send([[ask, 'no']]))));
+      credit && el('p', 'note', 'Place from ', credit),
+      el('div', 'links', map || link, ['waiting', 'later'].includes(ask.state) && notMine?.button(ask, { ask: ask.id }, () => send([[ask, 'no']]))));
   }
 
   function redraw() {
@@ -99,10 +132,10 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
       $(`${name}-count`).textContent = `${title} (${asks.length})`;
       $(`${name}-list`).replaceChildren(...asks.map(card));
     };
-    $('asks').hidden = !visible || (list.length === 0 && !problem);
+    $('asks').hidden = !visible || (list.length === 0 && !problem && !banks);
     $('asks-problem').hidden = !problem;
     $('asks-problem').textContent = problem ?? '';
-    $('asks-list').replaceChildren(...[...of('waiting', 'failed', 'doing'), ...of('done')].map(card));
+    $('asks-list').replaceChildren(...(banks ? [bankCard()] : []), ...[...of('waiting', 'failed', 'doing'), ...of('done')].map(card));
     group('asks-later', 'Later', of('later'));
     group('asks-no', 'You said no', of('declined'));
     $('asks-save').hidden = picked.size === 0;
@@ -113,8 +146,8 @@ export function createAsks({ $, el, save, reload, account = () => null, notMine 
   }
 
   return {
-    draw(asks, show) { list = asks ?? []; visible = show; redraw(); },
+    draw(asks, show, cashBanks = null) { list = asks ?? []; banks = cashBanks; visible = show; redraw(); },
     saveAll,
-    forget() { problem = null; busy = false; picked.clear(); list = []; redraw(); },
+    forget() { problem = null; busy = false; picked.clear(); list = []; banks = null; bankPicked = ''; redraw(); },
   };
 }

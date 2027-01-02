@@ -5,8 +5,8 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "d7cc026ea6831e8e",
-  "app.mjs": "db64b84486aeda93",
-  "asks.mjs": "1fb5efcd46e2723f",
+  "app.mjs": "a8e8e1d44ebbad3d",
+  "asks.mjs": "13335de3d655f948",
   "bank-done.html": "2bac9f6fe19461db",
   "cards.mjs": "d1b0cb0bd2095973",
   "config.mjs": null,

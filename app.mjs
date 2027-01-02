@@ -114,8 +114,12 @@ async function moveTodo(thing, day, undo, time) {
   Object.assign(item, { date: day, time, from: `your calendar${time ? `, ${new Date(`${day}T${time}:00Z`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })}` : ''}`, due: `${undo ? 'Back on' : 'Due'} ${words}`, group: day < view.days[0].date ? 'Overdue' : 'Next 7 days', moves, moved_often: moves >= 3 ? `You have moved this ${moves} times. Make it smaller, give it a fixed time, or let it go.` : null });
 }
 // In the made-up day, nothing is asked of anyone: the page only shows what would happen.
-const pretend = (ask, decision) => { ask.state = nextState(decision); };
-const asks = createAsks({ $, el, notMine, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await reload(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, decision }))) throw new Error('not signed in'); } });
+const pretend = (ask, decision) => {
+  if (decision !== 'another') { ask.state = nextState(decision); return; }
+  const { places: [next, ...rest], id, state, ...shown } = ask;
+  Object.assign(ask, next, { places: [...rest, { ...shown }] });
+};
+const asks = createAsks({ $, el, notMine, account: () => session?.email() ?? null, reload: async () => { if (CONFIG) await reload(); else draw(); }, save: async (ask, decision) => { if (!CONFIG) pretend(ask, decision); else if (!(await askHaven('', { ask: ask.id, ...(decision === 'another' ? { another: true } : { decision }) }))) throw new Error('not signed in'); }, saveBank: async (bank) => { if (!CONFIG) view.cash_banks = null; else if (!(await askHaven('', { cash_bank: bank }))) throw new Error('not signed in'); } });
 // at: the day the calendar was turned to, or null for today's own (D78). known: the days read so far
 let view = null, known = new Map(), rangeProblem = false, reading = false, at = null, shown = 0, when = 0, picked = null, demoStart = null, opened = false, checking = false, checkSaid = '';
 // net: 'on', 'reading' while the saved day is shown until the new one comes, or 'off'
@@ -307,7 +311,7 @@ function draw() {
   $('money').hidden = shown !== 'money';
   todo.drawInfo(view.todo, view.email.lines.length);
   todo.draw(view.todo, shown === 'todo' || shown === 'info');
-  asks.draw(view.asks, shown === 'todo');
+  asks.draw(view.asks, shown === 'todo', view.cash_banks ?? null);
   nudges.draw();
   notMine.draw(view.not_mine, shown === 'todo' || shown === 'info');
   const waiting = waitingAsks(view.asks);
