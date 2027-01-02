@@ -1,9 +1,10 @@
 // Puts the day on the page. Text is always set as text, never as HTML, because
 // event titles and emails are written by other people.
 
+import { WAY_NAMES, createWays } from './ways.mjs';
 import { createAsks, nextState, waitingAsks } from './asks.mjs';
 import { CONFIG } from './config.mjs';
-import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, leaveLine, monthTitle, nextUp, plusDays, problemText, stateOf, step as stepBy, todoSign, wayOf } from './logic.mjs';
+import { checkText, clock, counts, datesOf, dayTo, elevatorSigns, headsUp, isDayOver, isOld, leaveLine, monthTitle, nextUp, plusDays, problemText, span, stateOf, step as stepBy, todoSign, wayOf } from './logic.mjs';
 import { createLock } from './lock.mjs';
 import { createMoney } from './money.mjs';
 import { createNotMine } from './not-mine.mjs';
@@ -125,6 +126,9 @@ let view = null, known = new Map(), rangeProblem = false, reading = false, at = 
 // net: 'on', 'reading' while the saved day is shown until the new one comes, or 'off'
 // changedSince: checked off while the day was being read, which that answer may not know yet
 let net = 'on', tried = 0, loading = null, changedSince = [];
+// The day with the ways the person chose (D102)
+const ways = createWays();
+let days = [];
 // The made-up day has its own clock, which starts when the page is opened.
 const now = () => (demoStart === null ? Date.now() : view.made_at_ms + (Date.now() - demoStart));
 
@@ -155,7 +159,7 @@ function wayTo(event, open) {
     way.label && el('span', `kind ${way.kind}`, way.label),
     event.elevator_alert && !past ? el('span', 'elevator', el('strong', '', 'Elevator out'), event.elevator_alert.text) : null);
   const routes = event.routes.filter((p) => ['step_free', 'stairs'].includes(p.kind)).length;
-  summary.dataset.routes = routes > 1 ? `${routes} routes` : event.leave ? 'route' : 'why';
+  summary.dataset.routes = event.ways ? 'directions' : routes > 1 ? `${routes} routes` : event.leave ? 'route' : 'why';
   const mapButton = (p) => {
     if (p.drive_to) {
       const a = el('a', 'open-email', 'Open in Google Maps, with traffic now');
@@ -169,7 +173,18 @@ function wayTo(event, open) {
     b.addEventListener('click', () => routeMap.show(p.map, { title: event.home ? 'Way home' : event.title, from: event.from ?? 'home', to: event.home ? 'home' : event.place ? event.place.split(',')[0] : event.title }));
     return b;
   };
-  const details = el('details', '', summary, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)), mapButton(p))));
+  const choice = event.ways && el('div', 'ways', ...event.ways.map((w) => {
+    const b = el('button', '', el('strong', '', WAY_NAMES[w.mode]), el('span', '', span(w.leave.minutes)));
+    b.type = 'button';
+    b.dataset.way = `${event.mark} ${w.mode}`;
+    b.setAttribute('aria-pressed', String(w.mode === event.way));
+    b.addEventListener('click', () => { ways.choose(event.mark, w.mode); draw(); document.querySelector(`[data-way="${CSS.escape(b.dataset.way)}"]`)?.focus(); });
+    return b;
+  }));
+  choice?.setAttribute('role', 'group');
+  choice?.setAttribute('aria-label', `How to go: ${event.title}`);
+  const own = event.usual !== undefined && el('p', 'note', 'Chosen on this device, for this day. Your email, the widget and the warnings keep the usual way.');
+  const details = el('details', '', summary, choice, own, ...event.routes.map((p) => el('div', `part ${p.kind ?? ''}`, p.label && el('h3', '', p.label), ...p.notes.map((n) => el('p', '', n)), mapButton(p))));
   details.dataset.id = event.id;
   details.open = open.has(event.id);
   return el('li', `way ${way.kind}${past ? ' past' : ''}`, details);
@@ -260,10 +275,11 @@ function drawCounts() {
 const todosFirst = () => Boolean(view.days[0] && view.todo && isDayOver(view.days[0], now()) && nextTodos(view.todo).length);
 
 function draw() {
+  days = view.days.map(ways.apply(view));
   if (typeof shown === 'number') at = null;
   const wide = isWide();
-  const day = typeof shown === 'string' ? null : view.days[shown];
-  const today = view.days[0];
+  const day = typeof shown === 'string' ? null : days[shown];
+  const today = days[0];
   const sign = today && todosFirst() ? todoSign(nextTodos(view.todo)) : today ? nextUp(today, now(), view) : { title: 'Today', big: 'Not available', small: '', event: null };
   $('where').textContent = sign.title;
   $('big').textContent = sign.big;
@@ -293,7 +309,7 @@ function draw() {
   $('range').hidden = !wide;
   ['date', 'all-day', 'conflicts', 'line'].forEach((id) => { $(id).hidden = !day; });
   if (wide) drawRange();
-  const ahead = view.days[1] && (shown === 0 || (shown === 'todo' && today && isDayOver(today, now()))) ? headsUp({ ...view.days[1], events: view.days[1].events.map((e) => (e.leave ? { ...e, leave_text: clock(e.leave.at_ms, view) } : e)) }, view.todo) : null;
+  const ahead = days[1] && (shown === 0 || (shown === 'todo' && today && isDayOver(today, now()))) ? headsUp({ ...days[1], events: days[1].events.map((e) => (e.leave ? { ...e, leave_text: clock(e.leave.at_ms, view) } : e)) }, view.todo) : null;
   $('tomorrow').hidden = !ahead;
   if (ahead) {
     $('tomorrow-first').textContent = ahead.first;
@@ -501,7 +517,7 @@ $('asks-save-button').addEventListener('click', asks.saveAll);
 $('ask-hint-button').addEventListener('click', () => { pick('todo'); $('asks-title').focus(); });
 $('all-todos').addEventListener('click', () => { pick('todo'); tabs[1].focus(); });
 $('sign-out').hidden = !CONFIG;
-$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); lock.forget(); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-alert-text', 'money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
+$('sign-out').addEventListener('click', async () => { await nudges.stop(); offline.clear(true); lock.forget(); ways.forget(); net = 'on'; notMine.forget(); routeMap.close(); view = null; known = new Map(); at = null; left = null; todo.forget(); asks.forget(); money.forget(); ['money-alert-text', 'money-hint-text', 'asks-list', 'asks-later-list', 'asks-no-list', 'ask-hint-text', 'todo-list', 'info-list', 'tomorrow-first', 'tomorrow-more', 'tomorrow-notes', 'done-items', 'soon-list', 'line', 'range', 'conflicts', 'email-lines', 'coming-list', 'priorities', 'preparation', 'overview', 'where', 'big', 'small', 'way'].forEach((id) => $(id).replaceChildren()); show('signin'); await session.signOut(); });
 
 async function submit(form, work) {
   const button = form.querySelector('button');

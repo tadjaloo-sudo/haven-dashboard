@@ -5,17 +5,17 @@
 // files: written by scripts/build-offline-list.mjs
 const FILES = {
   "advice.mjs": "d7cc026ea6831e8e",
-  "app.mjs": "a8e8e1d44ebbad3d",
+  "app.mjs": "3b7c1839b21b3f10",
   "asks.mjs": "13335de3d655f948",
   "bank-done.html": "2bac9f6fe19461db",
-  "cards.mjs": "d1b0cb0bd2095973",
+  "cards.mjs": "d468127aa33524e8",
   "config.mjs": null,
   "icon.png": "ef344fa0815109bd",
   "index.html": "c554015e5050aa99",
   "lock.mjs": "1123a13db1f16bb4",
   "logic.mjs": "c2399c7d6bf26e02",
   "manifest.webmanifest": "83e56062abcaec03",
-  "money.mjs": "500f4cdfdf919391",
+  "money.mjs": "3ea90e2cb360dc57",
   "not-mine.mjs": "d00718736b63678b",
   "nudges.mjs": "c81164f47485c1d3",
   "offline.mjs": "d746813bc20945f6",
@@ -23,10 +23,11 @@ const FILES = {
   "route-map.mjs": "d47076c68efc6356",
   "session.mjs": "dab5c9a6722b8fc5",
   "shares.mjs": "c4e06a5df798401c",
-  "spend.mjs": "fbe2d83b9f24d032",
-  "style.css": "477f5aeac4a30ff0",
+  "spend.mjs": "e55a071dec95e1da",
+  "style.css": "d9ba0faff2bbdc56",
   "todo.mjs": "d7c7458700624780",
   "walk.mjs": "3c8e664c75304197",
+  "ways.mjs": "ab4d7def5ecc8287",
   "maplibre/maplibre-gl.css": "f93fe18e5d97ae02"
 };
 const CACHE = `haven-${Object.values(FILES).join('').split('').reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7).toString(16)}`;

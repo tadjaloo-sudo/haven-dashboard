@@ -2,7 +2,7 @@
 // amount for each type. Only arithmetic, on this device. No Claude.
 
 import { NEEDS, PAYDAYS, advise } from './advice.mjs';
-import { cardsDue } from './cards.mjs';
+import { cardsDue, isBusinessDay, nextBusinessDay } from './cards.mjs';
 import { keyOf } from './shares.mjs';
 
 const DAY = 86_400_000, NEAR = 80; // percent
@@ -30,17 +30,26 @@ export function periodOf({ today, paydays = [] }, every) {
 
 const levelOf = (spent, healthy) => (spent > healthy ? 'over' : spent * 100 >= healthy * NEAR && spent > 0 ? 'near' : 'ok');
 
-// What the bank accounts hold once the least for cards and the bills due until then are paid, or null if that isn't known.
-// A balance from before the pay came in would say too little, so it only counts when read after that day.
+// What the connected accounts hold, and what still has to come out of it before the next payday (D101)
+// -> { have, cards, bills, after }, or { unsure: 'pay' | 'card' | 'bank' } if that can't be known, or null without an account:
+//   - a balance from before the pay came in says too little. Pay can't arrive on a weekend or a bank holiday,
+//     so it only counts when read after the first business day on or after the payday;
+//   - a card payment the person made can have left the account already, or come from somewhere else. Haven takes it
+//     off while it is on its way, unless the bank shows it, and says nothing if that can't add up.
 function cashAfter(data, { from, next }) {
   const banks = (data.bank?.banks ?? []).filter((b) => b.accounts.some((a) => !a.card && a.currency === '$' && a.cents !== null));
-  if (!banks.length || banks.some((b) => b.sign_in || !b.read_at_ms || b.read_at_ms < ms(on(from, 1)))) return null;
-  const cash = sum(banks.flatMap((b) => b.accounts).filter((a) => !a.card && a.currency === '$' && a.cents !== null), (a) => a.cents);
-  const due = cardsDue(data), cards = (due?.cards ?? []).filter((c) => !c.due || c.due < next);
-  // A payment that is on its way may not be taken off the balance yet.
-  const toCards = sum(cards, (c) => (c.state === 'waiting' ? c.left : c.minimum));
-  const bills = data.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid && b.day && b.day >= data.today && b.day < next && !(b.card && due));
-  return cash - toCards - sum(bills, (b) => b.cents);
+  const arrived = isBusinessDay(from) ? from : nextBusinessDay(from);
+  if (!banks.length) return null;
+  if (banks.some((b) => b.sign_in || !b.read_at_ms)) return { unsure: 'bank' };
+  if (banks.some((b) => b.read_at_ms < ms(on(arrived, 1)))) return { unsure: 'pay' };
+  const have = sum(banks.flatMap((b) => b.accounts).filter((a) => !a.card && a.currency === '$' && a.cents !== null), (a) => a.cents);
+  const due = cardsDue(data), cards = (due?.cards ?? []).filter((c) => c.left > 0 && (!c.due || c.due < next));
+  const gone = (c) => data.payments.some((p) => p.card && p.bank && p.cents === c.left && p.day >= on(c.said_on, -5));
+  const onTheWay = sum(cards.filter((c) => c.state === 'waiting' && !gone(c)), (c) => c.left);
+  if (onTheWay > have) return { unsure: 'card' };
+  const toCards = onTheWay + sum(cards.filter((c) => c.state !== 'waiting'), (c) => c.minimum);
+  const bills = sum(data.to_pay.filter((b) => b.cents !== null && b.currency === '$' && !b.looks_paid && b.day && b.day >= data.today && b.day < next && !(b.card && due)), (b) => b.cents);
+  return { have, cards: toCards, bills, after: have - toCards - bills };
 }
 
 // data: the answer of withShares() -> null without an income, or without one whole month to go by
@@ -70,12 +79,13 @@ export function safeToSpend(data) {
   const pool = Math.max(0, Math.min(wanted, ...limits));
   // A whole month of bills can fall into one pay. Only what goes beyond that is missing elsewhere.
   const beyond = Math.max(0, sum(inIt.filter((p) => BILLS.includes(p.category) || (isRegular(p) && !pots.includes(p.category))), (p) => p.cents) - monthly);
-  const spent = sum(rows, (r) => r.spent), by_plan = pool - spent - beyond, cash = cashAfter(data, period), short = cash !== null && cash < by_plan;
-  const left = short ? Math.min(by_plan, Math.max(0, cash)) : by_plan;
+  const spent = sum(rows, (r) => r.spent), left = pool - spent - beyond;
+  // The number is always the plan's, so that it agrees with the types below it. Accounts that hold less are said next to it (D101).
+  const cash = cashAfter(data, period), short = Boolean(cash && !cash.unsure) && left > 0 && cash.after < left;
   // What needs, such as groceries, still take of it. Only the rest is for extras.
   const needs = Math.min(Math.max(0, left), sum(rows.filter((r) => r.need), (r) => Math.max(0, r.left)));
   return {
-    ...period, income, bills, debt, save: income - bills - debt - pool, pool, less: pool < wanted, spent, beyond, left, short, needs, extras: Math.max(0, left) - needs,
-    level: left < 0 ? 'over' : levelOf(pool - left, pool), rows, saved_for: pots.map((id) => data.categories[id]),
+    ...period, income, bills, debt, save: income - bills - debt - pool, pool, less: pool < wanted, spent, beyond, left, cash, short, needs, extras: Math.max(0, left) - needs,
+    level: left < 0 ? 'over' : short ? 'near' : levelOf(pool - left, pool), rows, saved_for: pots.map((id) => data.categories[id]),
   };
 }

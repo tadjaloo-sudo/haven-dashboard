@@ -569,10 +569,13 @@ export function createMoney({ $, el, load, saved = () => null, save, changed = (
     const row = (name, cents, strong) => el('p', `money-row${strong ? ' sum' : ''}`, el(strong ? 'strong' : 'span', '', name), el(strong ? 'strong' : 'span', '', whole(cents)));
     const words = (r) => (r.healthy === null ? 'Not in your plan' : r.left < 0 ? `${whole(-r.left)} over. Healthy is ${whole(r.healthy)}` : `${whole(r.left)} left of ${whole(r.healthy)}`);
     const big = el('p', `money-total safe ${x.level}`, whole(Math.max(0, x.left)));
-    return [el('h2', '', `Safe to spend until ${x.payday ? 'payday' : 'the end of the month'}`), big,
+    return [el('h2', '', `${x.short ? 'Your plan allows' : 'Safe to spend'} until ${x.payday ? 'payday' : 'the end of the month'}`), big,
       el('p', '', x.left > 0 ? `${x.payday ? `Payday is ${dateText(x.next)}, ${inDays(x.days)}` : `For ${x.days} more days`}. ${x.needs === 0 ? '' : x.extras < 100 ? 'Needs, such as groceries, take all of it, so nothing is left for extras. ' : `About ${whole(x.needs)} of it is for needs, such as groceries. That leaves ${whole(x.extras)} for extras. `}You've spent ${whole(x.spent)} of ${whole(x.pool)}${x.payday ? ` since ${dateText(x.from)}` : ' this month'}.`
-        : x.short && x.left === 0 ? 'Your plan has room, but your bank accounts don\'t.' : x.left < 0 ? `You've spent ${whole(-x.left)} more than is healthy until then. Waiting with extras evens it out.` : 'All of it is spent.'),
-      x.short && x.left >= 0 && el('p', 'hint', `This is less than your plan allows: it is what your bank accounts hold once the card minimums and bills due before ${dateText(x.next)} are paid.`),
+        : x.left < 0 ? `You've spent ${whole(-x.left)} more than is healthy until then. Waiting with extras evens it out.` : 'All of it is spent.'),
+      x.short && el('div', 'hint', el('p', '', x.cash.after > 0 ? `But your bank accounts have less: ${whole(x.cash.after)} until ${dateText(x.next)}. Keep to that, or wait until more comes in.` : `But what your bank accounts hold is needed for cards and bills until ${dateText(x.next)}. Wait until more comes in.`),
+        row('In your bank accounts', x.cash.have), x.cash.cards > 0 && row('Card payments until then', -x.cash.cards), x.cash.bills > 0 && row('Bills due until then', -x.cash.bills), row('Left in your accounts', x.cash.after, true),
+        el('p', '', 'For a card you haven\'t paid, this counts the minimum. Savings at an investment company aren\'t in it.')),
+      x.cash?.unsure && x.left > 0 && el('p', 'place', `This is by your plan. Haven can't tell yet whether your bank accounts hold that much: ${{ pay: 'your pay may not show there yet', card: 'the card payment you made is more than they showed when they were last read, so it may have left already or come from somewhere else', bank: 'one of them could not be read' }[x.cash.unsure]}.`),
       el('p', 'place', `${shown.bank?.banks.length ? 'What you swiped in the last few days may not be in it yet.' : 'Only what your email tells of is in it.'}`),
       el('h2', '', x.payday ? 'Spent since payday' : 'Spent this month'),
       over.length > 0 && el('p', '', `${over[0].name} is over.${room ? ` ${room.name} still has ${whole(room.left)}: spend less there, and it evens out.` : ''}`),
